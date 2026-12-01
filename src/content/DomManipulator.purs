@@ -9,7 +9,6 @@ import FFI.WebApi (Element)
 import FFI.WebApi as WebApi
 import Shared.Constants (collapsedAttribute, placeholderClass)
 
--- | Collapse a tweet by inserting a placeholder and hiding content
 collapseTweet :: Element -> Effect Unit
 collapseTweet element = do
   connected <- WebApi.isConnected element
@@ -20,7 +19,6 @@ collapseTweet element = do
         placeholder <- WebApi.createElement "div"
         WebApi.setClassName placeholder placeholderClass
         WebApi.setInnerHTML placeholder placeholderHtml
-        -- Add expand handler on the button
         expandBtn <- WebApi.querySelector placeholder ".tweet-filter-expand-btn"
         case toMaybe expandBtn of
           Nothing -> pure unit
@@ -32,24 +30,19 @@ collapseTweet element = do
         WebApi.setDataset element collapsedAttribute "true"
       _ -> pure unit -- Already collapsed
 
--- | Expand a collapsed tweet
 expandTweet :: Element -> Effect Unit
 expandTweet element = do
   mPlaceholder <- WebApi.querySelector element ("." <> placeholderClass)
   case toMaybe mPlaceholder of
     Nothing -> pure unit
     Just ph -> do
-      -- Remove placeholder by setting innerHTML to empty
-      -- (Using parent.removeChild pattern via FFI)
       WebApi.removeElement ph
   WebApi.removeDataset element collapsedAttribute
 
--- | Mark a tweet as processed
 markAsProcessed :: Element -> Effect Unit
 markAsProcessed element =
   WebApi.setDataset element "tweetFilterProcessed" "true"
 
--- | Check if a tweet is already processed
 isProcessed :: Element -> Effect Boolean
 isProcessed element = do
   val <- WebApi.getDataset element "tweetFilterProcessed"
@@ -57,7 +50,6 @@ isProcessed element = do
     Just "true" -> pure true
     _ -> pure false
 
--- Placeholder HTML template
 placeholderHtml :: String
 placeholderHtml =
   """

@@ -1,12 +1,9 @@
 module Shared.Constants where
 
--- Storage keys
-
 storageKeyFilterConfig :: String
 storageKeyFilterConfig = "filterConfig"
 
--- Tweet selectors (tried in order)
-
+-- | Joined into one selector list; order does not set priority.
 tweetSelectors :: Array String
 tweetSelectors =
   [ "article[data-testid=\"tweet\"]"
@@ -14,17 +11,11 @@ tweetSelectors =
   , "article[role=\"article\"]"
   ]
 
--- CSS classes
-
 placeholderClass :: String
 placeholderClass = "tweet-filter-placeholder"
 
--- Data attributes
-
 collapsedAttribute :: String
 collapsedAttribute = "tweetFilterCollapsed"
-
--- Processing config
 
 batchSize :: Int
 batchSize = 1

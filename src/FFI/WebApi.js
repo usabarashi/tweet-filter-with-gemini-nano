@@ -1,4 +1,3 @@
-// FFI for Web API helpers not covered by purescript-web-dom
 
 export const getDataset = (el) => (key) => () => {
   return el.dataset[key] || null;
@@ -156,8 +155,6 @@ export const addServiceWorkerEventListener = (event) => (callback) => () => {
   self.addEventListener(event, () => callback());
 };
 
-// Document-level queries
-
 export const getDocumentBody = () => {
   return document.body;
 };
@@ -165,8 +162,6 @@ export const getDocumentBody = () => {
 export const documentQuerySelectorImpl = (selector) => () => {
   return document.querySelector(selector);
 };
-
-// DOM traversal
 
 export const containsImpl = (parent) => (child) => () => {
   return parent.contains(child);
@@ -176,13 +171,9 @@ export const getParentElementImpl = (el) => () => {
   return el.parentElement;
 };
 
-// Safely coerce Node to Element (returns null if not an HTMLElement)
-
 export const asElementImpl = (node) => () => {
   return node instanceof HTMLElement ? node : null;
 };
-
-// MutationObserver
 
 export const newMutationObserverImpl = (callback) => () => {
   return new MutationObserver((mutations) => {
@@ -204,8 +195,6 @@ export const disconnectImpl = (observer) => () => {
   observer.disconnect();
 };
 
-// String helpers
-
 export const normalizeImageUrlImpl = (url) => {
   return url
     .replace(/&name=\w+/, "&name=large")
@@ -224,8 +213,6 @@ export const generateFallbackId = () => {
 export const stringIncludesImpl = (str) => (sub) => {
   return str.includes(sub);
 };
-
-// Form element properties
 
 export const getCheckedImpl = (el) => () => {
   return el.checked;
@@ -247,19 +234,13 @@ export const setDisabledImpl = (el) => (val) => () => {
   el.disabled = val;
 };
 
-// Clipboard
-
 export const clipboardWriteTextImpl = (text) => () => {
   return navigator.clipboard.writeText(text);
 };
 
-// Document-level querySelectorAll
-
 export const documentQuerySelectorAllImpl = (selector) => () => {
   return Array.from(document.querySelectorAll(selector));
 };
-
-// CSS class manipulation
 
 export const addClassImpl = (el) => (cls) => () => {
   el.classList.add(cls);
@@ -268,8 +249,6 @@ export const addClassImpl = (el) => (cls) => () => {
 export const removeClassImpl = (el) => (cls) => () => {
   el.classList.remove(cls);
 };
-
-// beforeunload listener
 
 export const addBeforeUnloadListener = (callback) => () => {
   const handler = () => callback();

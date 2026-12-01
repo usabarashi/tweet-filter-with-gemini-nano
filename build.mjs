@@ -41,10 +41,8 @@ const entries = [
 ];
 
 try {
-  // Clean dist directory
   rmSync(outdir, { recursive: true, force: true });
 
-  // Build each entry point with Vite
   for (const { name, entry, outDir, format, globalName } of entries) {
     await build({
       configFile: false,
@@ -73,32 +71,26 @@ try {
     console.log(`  built ${name} (${format})`);
   }
 
-  // Copy static assets
-
-  // manifest.json
   copyFileSync(
     resolve(__dirname, 'public/manifest.json'),
     resolve(outdir, 'manifest.json')
   );
 
-  // Offscreen HTML
   copyFileSync(
     resolve(__dirname, 'src/offscreen/index.html'),
     resolve(outdir, 'offscreen/index.html')
   );
 
-  // Options HTML (update script reference from .ts to .js)
+  // The source HTML points at .ts; the bundled script is .js
   let optionsHtml = readFileSync(resolve(__dirname, 'src/options/index.html'), 'utf-8');
   optionsHtml = optionsHtml.replace(/src\s*=\s*["']index\.ts["']/, 'src="index.js"');
   writeFileSync(resolve(outdir, 'options/index.html'), optionsHtml);
 
-  // Options CSS
   copyFileSync(
     resolve(__dirname, 'src/options/styles.css'),
     resolve(outdir, 'options/styles.css')
   );
 
-  // Content CSS
   copyFileSync(
     resolve(__dirname, 'src/content/styles.css'),
     resolve(outdir, 'content/index.css')

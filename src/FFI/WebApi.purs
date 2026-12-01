@@ -10,8 +10,6 @@ import Effect (Effect)
 import Effect.Aff (Aff)
 import Foreign (Foreign)
 
--- | Opaque types for DOM and Web API objects
-
 foreign import data Element :: Type
 foreign import data Blob :: Type
 foreign import data Event :: Type
@@ -24,22 +22,14 @@ asElement node = map toMaybe (asElementImpl node)
 
 foreign import asElementImpl :: Foreign -> Effect (Nullable Element)
 
--- Dataset operations
-
 foreign import getDataset :: Element -> String -> Effect (Nullable String)
 foreign import setDataset :: Element -> String -> String -> Effect Unit
 foreign import removeDataset :: Element -> String -> Effect Unit
 
--- Element queries
-
 foreign import matches :: Element -> String -> Effect Boolean
 foreign import isConnected :: Element -> Effect Boolean
 
--- Crypto
-
 foreign import randomUUID :: Effect String
-
--- Time
 
 foreign import dateNow :: Effect Number
 
@@ -63,19 +53,13 @@ foreign import clearIntervalImpl :: Int -> Effect Unit
 clearInterval :: Int -> Effect Unit
 clearInterval = clearIntervalImpl
 
--- Fetch
-
 foreign import fetchBlobImpl :: String -> Effect (Promise Blob)
 
 fetchBlob :: String -> Aff Blob
 fetchBlob url = toAffE (fetchBlobImpl url)
 
--- Location
-
 foreign import getLocationHref :: Effect String
 foreign import addPopstateListener :: Effect Unit -> Effect (Effect Unit)
-
--- DOM queries
 
 foreign import querySelectorImpl :: Element -> String -> Effect (Nullable Element)
 
@@ -87,21 +71,15 @@ foreign import querySelectorAllImpl :: Element -> String -> Effect (Array Elemen
 querySelectorAll :: Element -> String -> Effect (Array Element)
 querySelectorAll = querySelectorAllImpl
 
--- DOM content
-
 foreign import getTextContent :: Element -> Effect String
 foreign import getInnerText :: Element -> Effect String
 foreign import setTextContent :: Element -> String -> Effect Unit
 foreign import setInnerHTML :: Element -> String -> Effect Unit
 
--- DOM creation
-
 foreign import createElementImpl :: String -> Effect Element
 
 createElement :: String -> Effect Element
 createElement = createElementImpl
-
--- DOM manipulation
 
 foreign import prependChild :: Element -> Element -> Effect Unit
 foreign import setClassName :: Element -> String -> Effect Unit
@@ -109,8 +87,6 @@ foreign import addClickListener :: Element -> (Event -> Effect Unit) -> Effect (
 foreign import removeElement :: Element -> Effect Unit
 foreign import stopPropagation :: Event -> Effect Unit
 foreign import preventDefault :: Event -> Effect Unit
-
--- DOM attributes
 
 foreign import getAttributeImpl :: Element -> String -> Effect (Nullable String)
 
@@ -132,8 +108,6 @@ foreign import hasAttributeImpl :: Element -> String -> Effect Boolean
 hasAttribute :: Element -> String -> Effect Boolean
 hasAttribute = hasAttributeImpl
 
--- DOM traversal
-
 foreign import getSrcImpl :: Element -> Effect String
 
 getSrc :: Element -> Effect String
@@ -149,19 +123,13 @@ foreign import getClosestImpl :: Element -> String -> Effect (Nullable Element)
 getClosest :: Element -> String -> Effect (Nullable Element)
 getClosest = getClosestImpl
 
--- Events
-
 foreign import addEventListenerImpl :: Element -> String -> (Event -> Effect Unit) -> Effect (Effect Unit)
 
 addEventListener :: Element -> String -> (Event -> Effect Unit) -> Effect (Effect Unit)
 addEventListener = addEventListenerImpl
 
--- Service Worker
-
 foreign import skipWaiting :: Effect Unit
 foreign import addServiceWorkerEventListener :: String -> Effect Unit -> Effect Unit
-
--- Document-level queries
 
 foreign import getDocumentBody :: Effect Element
 
@@ -169,8 +137,6 @@ foreign import documentQuerySelectorImpl :: String -> Effect (Nullable Element)
 
 documentQuerySelector :: String -> Effect (Nullable Element)
 documentQuerySelector = documentQuerySelectorImpl
-
--- DOM traversal (additional)
 
 foreign import containsImpl :: Element -> Element -> Effect Boolean
 
@@ -182,7 +148,6 @@ foreign import getParentElementImpl :: Element -> Effect (Nullable Element)
 getParentElement :: Element -> Effect (Nullable Element)
 getParentElement = getParentElementImpl
 
--- MutationObserver
 -- | The callback receives raw Nodes (as Foreign) since not all added nodes
 -- | are Elements. Use `asElement` to safely filter and coerce.
 
@@ -201,8 +166,6 @@ foreign import disconnectImpl :: MutationObserverHandle -> Effect Unit
 disconnectObserver :: MutationObserverHandle -> Effect Unit
 disconnectObserver = disconnectImpl
 
--- String helpers
-
 foreign import normalizeImageUrlImpl :: String -> String
 
 normalizeImageUrl :: String -> String
@@ -219,8 +182,6 @@ foreign import stringIncludesImpl :: String -> String -> Boolean
 
 stringIncludes :: String -> String -> Boolean
 stringIncludes = stringIncludesImpl
-
--- Form element properties
 
 foreign import getCheckedImpl :: Element -> Effect Boolean
 
@@ -247,21 +208,15 @@ foreign import setDisabledImpl :: Element -> Boolean -> Effect Unit
 setDisabled :: Element -> Boolean -> Effect Unit
 setDisabled = setDisabledImpl
 
--- Clipboard
-
 foreign import clipboardWriteTextImpl :: String -> Effect (Promise Unit)
 
 clipboardWriteText :: String -> Aff Unit
 clipboardWriteText text = toAffE (clipboardWriteTextImpl text)
 
--- Document-level querySelectorAll
-
 foreign import documentQuerySelectorAllImpl :: String -> Effect (Array Element)
 
 documentQuerySelectorAll :: String -> Effect (Array Element)
 documentQuerySelectorAll = documentQuerySelectorAllImpl
-
--- CSS class manipulation
 
 foreign import addClassImpl :: Element -> String -> Effect Unit
 
@@ -272,7 +227,5 @@ foreign import removeClassImpl :: Element -> String -> Effect Unit
 
 removeClass :: Element -> String -> Effect Unit
 removeClass = removeClassImpl
-
--- beforeunload listener
 
 foreign import addBeforeUnloadListener :: Effect Unit -> Effect (Effect Unit)

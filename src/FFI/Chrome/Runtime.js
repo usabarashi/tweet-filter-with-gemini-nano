@@ -1,4 +1,3 @@
-// FFI for chrome.runtime API
 
 export const isContextValid = () => {
   try {

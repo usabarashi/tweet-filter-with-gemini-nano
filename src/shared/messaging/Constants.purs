@@ -1,7 +1,5 @@
 module Shared.Messaging.Constants where
 
--- Message type strings
-
 initRequest :: String
 initRequest = "INIT_REQUEST"
 
@@ -35,8 +33,7 @@ reinitRequest = "REINIT_REQUEST"
 errorType :: String
 errorType = "ERROR"
 
--- Timeouts (milliseconds)
-
+-- | Milliseconds.
 timeoutInitRequest :: Int
 timeoutInitRequest = 30000
 
@@ -54,8 +51,6 @@ timeoutImageFetch = 5000
 
 timeoutPrompt :: Int
 timeoutPrompt = 10000
-
--- Offscreen document configuration
 
 offscreenDocumentPath :: String
 offscreenDocumentPath = "offscreen/index.html"

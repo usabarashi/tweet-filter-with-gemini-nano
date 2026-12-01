@@ -35,7 +35,6 @@ main = do
 
   sessionRef <- SessionManager.new loggerRef
 
-  -- Create an empty AVar that blocks readers until deps are ready
   depsVar <- EAVar.empty
 
   -- Register message listener synchronously so it's ready immediately
@@ -69,7 +68,6 @@ messageListener loggerRef depsVar message sender sendResponse = do
         liftEffect $ sendResponse response
       pure true  -- will call sendResponse asynchronously
 
--- | Decode incoming message with the typed decoder and dispatch by ADT constructor.
 handleMessage :: OffscreenDeps -> Foreign -> Aff Foreign
 handleMessage deps msg = do
   let decodeResult = Types.decodeMessage msg
@@ -81,7 +79,6 @@ handleMessage deps msg = do
         Right resp -> pure resp
         Left err -> mkTimestampedError (Types.requestId message) (show err)
 
--- | Dispatch by Message ADT constructor (no string comparison).
 dispatch :: OffscreenDeps -> Types.Message -> Aff Foreign
 dispatch deps (Types.InitRequest r) = handleInitRequest deps r
 dispatch deps (Types.EvaluateRequest r) = handleEvaluateRequest deps r
@@ -169,7 +166,6 @@ handleReinitRequest deps r = do
     , sessionStatus: { isMultimodal: isMulti, sessionType: sessType }
     , error: SessionManager.initializeErrorMessage initResult }
 
--- | Construct a timestamped error response.
 mkTimestampedError :: String -> String -> Aff Foreign
 mkTimestampedError reqId errMsg = do
   ts <- liftEffect WebApi.dateNow

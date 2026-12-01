@@ -46,7 +46,6 @@ repostedBy repostInfo = case repostInfo of
   NotRepost -> Nothing
   Reposted username -> username
 
--- | TweetData includes a reference to the DOM element
 type TweetData =
   { id :: String
   , element :: Element

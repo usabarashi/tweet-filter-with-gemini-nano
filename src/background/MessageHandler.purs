@@ -15,15 +15,12 @@ import Shared.Logger as Logger
 import Shared.Messaging.Types as Types
 import Shared.Types.Tweet (MediaData, QuotedTweet)
 
--- | Dependencies for the message handler
 type Deps =
   { cache :: Cache.CacheState
   , offscreen :: Offscreen.OffscreenState
   , logger :: Ref Logger.LoggerState
   }
 
--- | Handle an incoming message and return a response.
--- | Uses decodeMessage for type-safe dispatch instead of raw unsafeFromForeign.
 handleMessage :: Deps -> Foreign -> Aff Foreign
 handleMessage deps msg = do
   let decodeResult = Types.decodeMessage msg
@@ -39,7 +36,6 @@ handleMessage deps msg = do
           ts <- liftEffect WebApi.dateNow
           pure $ mkErrorResponse (Types.requestId message) (show err) ts
 
--- | Dispatch by Message ADT constructor.
 dispatch :: Deps -> Types.Message -> Aff Foreign
 dispatch deps (Types.InitRequest r) = handleInitRequest deps r
 dispatch deps (Types.EvaluateRequest r) = handleEvaluateRequest deps r
@@ -49,7 +45,6 @@ dispatch _ message = do
   ts <- liftEffect WebApi.dateNow
   pure $ mkErrorResponse (Types.requestId message) ("Unknown message type: " <> Types.messageType message) ts
 
--- | Forward INIT_REQUEST to offscreen using encodeMessage for type-safe re-encoding.
 handleInitRequest
   :: Deps
   -> { requestId :: String, timestamp :: Number, config :: Types.SessionConfig }
@@ -67,14 +62,12 @@ handleInitRequest deps r = do
       ts <- liftEffect WebApi.dateNow
       pure $ mkErrorResponse r.requestId "Failed to decode init response from offscreen" ts
 
--- | Handle EVALUATE_REQUEST: check cache, then forward to offscreen.
 handleEvaluateRequest
   :: Deps
   -> { requestId :: String, timestamp :: Number, tweetId :: String, textContent :: String, media :: Maybe (Array MediaData), quotedTweet :: Maybe QuotedTweet }
   -> Aff Foreign
 handleEvaluateRequest deps r = do
   liftEffect $ Logger.log deps.logger ("[MessageHandler] Handling EVALUATE_REQUEST for tweet: " <> r.tweetId)
-  -- Check cache
   cached <- Cache.get deps.cache r.tweetId
   case cached of
     Just shouldShow -> do
@@ -85,10 +78,8 @@ handleEvaluateRequest deps r = do
         , shouldShow, cacheHit: true, evaluationTime: 0.0, error: Nothing }
     Nothing -> do
       liftEffect $ Logger.log deps.logger ("[MessageHandler] Cache miss for tweet: " <> r.tweetId)
-      -- Forward to offscreen using encodeMessage
       let fwdMsg = Types.encodeMessage (Types.EvaluateRequest r)
       resp <- Offscreen.sendToOffscreen deps.offscreen fwdMsg
-      -- Decode response to extract shouldShow for caching
       let respResult = Types.decodeMessage resp
       case respResult of
         Right (Types.EvaluateResponse er) -> do
@@ -98,7 +89,6 @@ handleEvaluateRequest deps r = do
               Left cacheErr ->
                 liftEffect $ Logger.warn deps.logger ("[MessageHandler] Failed to persist cache entry for tweet " <> r.tweetId <> ": " <> show cacheErr)
               Right _ -> pure unit
-          -- Return response with original requestId
           pure $ Types.encodeMessage (setEvaluateResponseRequestId r.requestId er)
         Right (Types.ErrorMessage er) ->
           pure $ Types.encodeMessage (setErrorMessageRequestId r.requestId er)
@@ -106,7 +96,6 @@ handleEvaluateRequest deps r = do
           ts <- liftEffect WebApi.dateNow
           pure $ mkErrorResponse r.requestId "Unexpected response type from offscreen" ts
 
--- | Forward SESSION_STATUS_REQUEST to offscreen.
 handleSessionStatusRequest
   :: Deps
   -> { requestId :: String, timestamp :: Number }
@@ -124,7 +113,6 @@ handleSessionStatusRequest deps r = do
       ts <- liftEffect WebApi.dateNow
       pure $ mkErrorResponse r.requestId "Failed to decode session status response from offscreen" ts
 
--- | Handle CACHE_CHECK_REQUEST locally (no offscreen forwarding needed).
 handleCacheCheckRequest
   :: Deps
   -> { requestId :: String, timestamp :: Number, tweetIds :: Array String }
@@ -136,7 +124,6 @@ handleCacheCheckRequest deps r = do
   pure $ Types.encodeMessage $ Types.CacheCheckResponse
     { requestId: r.requestId, timestamp: ts, results }
 
--- | Create an error response
 mkErrorResponse :: String -> String -> Number -> Foreign
 mkErrorResponse reqId err ts = Types.encodeMessage $ Types.ErrorMessage
   { requestId: reqId, timestamp: ts, error: err, originalRequestId: Nothing }
