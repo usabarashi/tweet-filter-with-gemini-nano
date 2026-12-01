@@ -1,4 +1,3 @@
-// FFI for LanguageModel (Gemini Nano) API
 
 export const checkAvailabilityImpl = (opts) => () => {
   return LanguageModel.availability(opts);
@@ -39,7 +38,6 @@ export const getInputQuota = (session) => () => {
   return session.inputQuota;
 };
 
-// Create session with download progress monitor callback
 export const createSessionWithMonitorImpl = (opts) => (onProgress) => () => {
   const options = Object.assign({}, opts, {
     monitor: (m) => {
@@ -51,7 +49,6 @@ export const createSessionWithMonitorImpl = (opts) => (onProgress) => () => {
   return LanguageModel.create(options);
 };
 
-// Check if LanguageModel API is available
 export const isLanguageModelAvailable = () => {
   return typeof LanguageModel !== "undefined";
 };

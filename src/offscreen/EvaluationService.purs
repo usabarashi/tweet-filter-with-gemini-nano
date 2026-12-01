@@ -42,7 +42,6 @@ data EvaluationInput
   | QuotedImagesInput (Array MediaData)
   | MainImagesInput (Array MediaData)
 
--- | Evaluate a tweet through the 4-stage pipeline
 evaluateTweet
   :: Ref SessionManager.SessionState
   -> EvalRequest
@@ -78,7 +77,6 @@ runPipeline = go Nothing
         Just false -> go (Just false) rest    -- evaluated: hide, but try remaining stages
         Nothing -> go lastResult rest         -- skipped: carry forward previous result
 
--- | Run the 4-stage evaluation pipeline with a cloned session
 evaluateWithSession
   :: Ref SessionManager.SessionState
   -> GeminiNano.LanguageModelSession
@@ -176,7 +174,6 @@ evaluateImages sessionRef session media label = do
   else
     Just <$> evaluateText sessionRef session ("[" <> label <> ": " <> String.joinWith "; " descs <> "]")
 
--- | Evaluate text against filter criteria using Gemini Nano
 evaluateText
   :: Ref SessionManager.SessionState
   -> GeminiNano.LanguageModelSession
@@ -256,7 +253,6 @@ startsWith :: String -> String -> Boolean
 startsWith prefix s =
   CU.take (CU.length prefix) s == prefix
 
--- | Describe images using multimodal prompt
 describeImages
   :: Ref SessionManager.SessionState
   -> GeminiNano.LanguageModelSession

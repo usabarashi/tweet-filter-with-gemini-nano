@@ -1,4 +1,3 @@
-// FFI for chrome.storage API
 
 export const syncGetImpl = (keys) => () => {
   return chrome.storage.sync.get(keys);

@@ -22,19 +22,16 @@ import Shared.Messaging.Types as Types
 import Shared.Storage as Storage
 import Shared.Types.Storage (isFilteringActive, normalizeFilterConfig)
 
--- | Offscreen manager state
 type OffscreenState =
   { lock :: AVar Unit   -- mutex: full = idle, empty = creation in progress
   , logger :: Ref Logger.LoggerState
   }
 
--- | Create a new offscreen manager
 new :: Ref Logger.LoggerState -> Aff OffscreenState
 new loggerRef = do
   lock <- AVar.new unit
   pure { lock, logger: loggerRef }
 
--- | Ensure the offscreen document is ready.
 -- | Uses an AVar mutex so concurrent callers block until creation completes.
 ensureOffscreenReady :: OffscreenState -> Aff Unit
 ensureOffscreenReady state =
@@ -70,7 +67,6 @@ ensureOffscreenReady state =
             liftEffect $ Logger.log state.logger
               "[OffscreenManager] Offscreen document created by concurrent request"
 
--- | Query Chrome for existing offscreen document contexts
 getOffscreenContexts :: Aff (Array Foreign)
 getOffscreenContexts = do
   let filter = unsafeToForeign $ Object.fromHomogeneous
@@ -82,7 +78,6 @@ getOffscreenContexts = do
   else
     throwError (error ("Failed to decode runtime contexts: expected array, found " <> typeOf contexts))
 
--- | Initialize session with current config (with retries).
 -- | Returns true on success, false if all retries exhausted.
 initializeOffscreenSession :: OffscreenState -> Aff Boolean
 initializeOffscreenSession state = do
@@ -125,14 +120,12 @@ initializeOffscreenSession state = do
       liftEffect $ Logger.logError state.logger "[OffscreenManager] All initialization retries exhausted"
       pure false
 
--- | Send message to offscreen document, ensuring it is ready first
 sendToOffscreen :: OffscreenState -> Foreign -> Aff Foreign
 sendToOffscreen state msg = do
   ensureOffscreenReady state
   sendToOffscreenDirect state msg
 
--- | Send message directly to offscreen document (no readiness check).
--- | Validates that msg is a non-null object before casting.
+-- | Skips the readiness check; validates the payload before casting.
 sendToOffscreenDirect :: OffscreenState -> Foreign -> Aff Foreign
 sendToOffscreenDirect _ msg = do
   baseObj <- case asObject "offscreen message payload" msg of
@@ -154,7 +147,6 @@ asObject label raw
   | otherwise =
       Right ((unsafeFromForeign raw) :: Object.Object Foreign)
 
--- | Destroy offscreen document
 destroy :: OffscreenState -> Aff Unit
 destroy state = do
   result <- try ChromeOffscreen.closeDocument

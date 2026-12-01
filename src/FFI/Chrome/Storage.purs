@@ -8,8 +8,6 @@ import Effect (Effect)
 import Effect.Aff (Aff)
 import Foreign (Foreign)
 
--- Sync storage
-
 foreign import syncGetImpl :: Array String -> Effect (Promise Foreign)
 
 syncGet :: Array String -> Aff Foreign
@@ -19,8 +17,6 @@ foreign import syncSetImpl :: Foreign -> Effect (Promise Unit)
 
 syncSet :: Foreign -> Aff Unit
 syncSet data_ = toAffE (syncSetImpl data_)
-
--- Session storage
 
 foreign import sessionGetImpl :: Array String -> Effect (Promise Foreign)
 
@@ -36,8 +32,6 @@ foreign import sessionRemoveImpl :: Array String -> Effect (Promise Unit)
 
 sessionRemove :: Array String -> Aff Unit
 sessionRemove keys = toAffE (sessionRemoveImpl keys)
-
--- Storage change listener
 
 foreign import onChanged
   :: (Foreign -> String -> Effect Unit) -> Effect (Effect Unit)

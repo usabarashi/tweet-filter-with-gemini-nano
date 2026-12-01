@@ -36,10 +36,8 @@ main = do
   -- Register message listener synchronously so it's ready before content scripts fire
   Runtime.addMessageListener (messageListener loggerRef depsVar)
 
-  -- Register config change listener synchronously
   void $ Storage.onFilterConfigChange (onConfigChange configChangeInProgressRef pendingConfigRef loggerRef depsVar)
 
-  -- Service worker lifecycle events
   WebApi.addServiceWorkerEventListener "activate" $
     Logger.log loggerRef "[ServiceWorker] Activated"
 
@@ -55,7 +53,6 @@ main = do
     AVar.put deps depsVar
     liftEffect $ Logger.log loggerRef "[ServiceWorker] Tweet Filter Service Worker initialized"
 
--- | Message listener callback.
 -- | Waits for deps to be ready (AVar.read blocks until put).
 messageListener
   :: Ref Logger.LoggerState

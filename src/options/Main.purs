@@ -27,7 +27,6 @@ import Shared.Storage as Storage
 import Shared.Types.Storage (FilterConfig, SessionType(..), defaultFilterConfig, normalizePrompt, outputLanguageToString, sessionTypeToString)
 import Shared.Types.Storage as StorageTypes
 
--- | DOM element references
 type Elements =
   { enabled :: Element
   , prompt :: Element
@@ -94,7 +93,6 @@ main = do
       let runtime = { pollingRef, statusTimerRef, listenersCleanupRef, beforeUnloadCleanupRef }
       launchAff_ $ initialize elements runtime
 
--- | Get all required DOM elements
 getElements :: Effect (Maybe Elements)
 getElements = do
   mEnabled <- getById "enabled"
@@ -139,7 +137,6 @@ getById id = do
   el <- WebApi.documentQuerySelector ("#" <> id)
   pure (toMaybe el)
 
--- | Initialize the options page
 initialize :: Elements -> RuntimeRefs -> Aff Unit
 initialize els runtime = do
   liftEffect do
@@ -158,7 +155,6 @@ initialize els runtime = do
   liftEffect $ Ref.write beforeUnloadCleanup runtime.beforeUnloadCleanupRef
   pure unit
 
--- | Load saved config into the form
 loadConfig :: Elements -> Aff Unit
 loadConfig els = do
   config <- Storage.getFilterConfig
@@ -168,7 +164,6 @@ loadConfig els = do
     WebApi.setChecked els.showStats config.showStatistics
     WebApi.setValue els.outputLanguage (outputLanguageToString config.outputLanguage)
 
--- | Check Gemini Nano API availability
 checkApiStatus :: Elements -> Aff Unit
 checkApiStatus els = do
   config <- Storage.getFilterConfig
@@ -191,7 +186,6 @@ loadModelAvailability lang = do
   multimodalAvail <- checkAvailabilityFor apiAvailable ModelOpts.modelInputsMultimodal lang
   pure { text: textAvail, multimodal: multimodalAvail }
 
--- | Check availability for given input types
 checkAvailabilityFor :: Boolean -> Array ModelOpts.ModelInput -> String -> Aff Availability
 checkAvailabilityFor apiAvailable inputTypes lang =
   if not apiAvailable then
@@ -203,14 +197,12 @@ checkAvailabilityFor apiAvailable inputTypes lang =
       Right r -> pure (Availability.parseAvailability r)
       Left _ -> pure Unavailable
 
--- | Set up button event listeners
 setupEventListeners :: Elements -> RuntimeRefs -> Effect (Effect Unit)
 setupEventListeners els runtime = do
   saveCleanup <- WebApi.addClickListener els.saveBtn \_ -> runAffLogged "[Options] save failed" (save els runtime)
   resetCleanup <- WebApi.addClickListener els.resetBtn \_ -> runAffLogged "[Options] reset failed" (reset els runtime)
   initCleanup <- WebApi.addClickListener els.initGeminiBtn \_ -> runAffLogged "[Options] initializeGemini failed" (initializeGemini els runtime)
 
-  -- Set up copy buttons
   copyBtns <- WebApi.documentQuerySelectorAll ".copy-btn"
   copyCleanups <- for copyBtns \btn ->
     WebApi.addClickListener btn \_ -> launchAff_ do
@@ -230,7 +222,6 @@ setupEventListeners els runtime = do
     initCleanup
     for_ copyCleanups identity
 
--- | Start polling API status every 5 seconds
 startStatusPolling :: Elements -> RuntimeRefs -> Effect Unit
 startStatusPolling els runtime = do
   stopStatusPolling runtime
@@ -238,12 +229,10 @@ startStatusPolling els runtime = do
     launchAff_ (checkApiStatus els)
   Ref.write (Just intervalId) runtime.pollingRef
 
--- | Stop status polling
 stopStatusPolling :: RuntimeRefs -> Effect Unit
 stopStatusPolling runtime =
   EffectUtils.clearMaybeRef runtime.pollingRef WebApi.clearInterval
 
--- | Save settings
 save :: Elements -> RuntimeRefs -> Aff Unit
 save els runtime = do
   result <- persistFormConfig els
@@ -254,7 +243,6 @@ save els runtime = do
       showStatus els runtime ("Failed to save settings: " <> err) StatusError AutoClear
       Console.error ("[Tweet Filter] Failed to save settings: " <> err)
 
--- | Reset settings to defaults
 reset :: Elements -> RuntimeRefs -> Aff Unit
 reset els runtime = do
   liftEffect do
@@ -270,7 +258,6 @@ reset els runtime = do
       showStatus els runtime ("Failed to reset settings: " <> err) StatusError AutoClear
       Console.error ("[Tweet Filter] Failed to reset settings: " <> err)
 
--- | Initialize Gemini Nano (download model)
 initializeGemini :: Elements -> RuntimeRefs -> Aff Unit
 initializeGemini els runtime = do
   config <- Storage.getFilterConfig
@@ -296,7 +283,7 @@ initializeGemini els runtime = do
           Console.error ("[Tweet Filter] Failed to create session: " <> show err)
         checkApiStatus els
 
--- | Try to create a Gemini session (multimodal first, then text-only fallback)
+-- | Multimodal first, then text-only fallback.
 createSessionFull :: Elements -> RuntimeRefs -> String -> Aff SessionType
 createSessionFull els runtime lang = do
   availability <- loadModelAvailability lang
@@ -312,7 +299,6 @@ createSessionFull els runtime lang = do
     CannotCreateSession ->
       throwError (error (sessionCreationErrorMessage availability.multimodal availability.text))
 
--- | Download progress callback
 onProgress :: Elements -> RuntimeRefs -> Number -> Effect Unit
 onProgress els runtime progress = do
   showStatus els runtime ("Downloading model: " <> formatProgress progress <> "%") StatusSuccess Persistent
@@ -333,7 +319,6 @@ renderAvailability Downloading = "downloading"
 renderAvailability Unavailable = "unavailable"
 renderAvailability (Unknown s) = s
 
--- | Read form values into a config record
 readFormConfig :: Elements -> Effect (Either String FilterConfig)
 readFormConfig els = do
   enabled <- WebApi.getChecked els.enabled
@@ -362,7 +347,6 @@ persistFormConfig els = do
         Right _ -> Right unit
       ) (try (Storage.setFilterConfig config))
 
--- | Show a status message with a CSS class
 showStatus :: Elements -> RuntimeRefs -> String -> StatusType -> StatusLifetime -> Effect Unit
 showStatus els runtime message statusType lifetime = do
   clearStatusTimeout runtime
@@ -377,7 +361,6 @@ showStatus els runtime message statusType lifetime = do
         Ref.write Nothing runtime.statusTimerRef
       Ref.write (Just timeoutId) runtime.statusTimerRef
 
--- | Show create session status
 showCreateSessionStatus :: Elements -> Maybe SessionType -> Effect Unit
 showCreateSessionStatus els mResult = do
   let text = case mResult of
@@ -385,7 +368,6 @@ showCreateSessionStatus els mResult = do
         Nothing -> "LanguageModel.create: null"
   WebApi.setTextContent els.createSessionStatus text
 
--- Format helpers
 formatProgress :: Number -> String
 formatProgress n =
   let scaled = Int.toNumber (Int.round (n * 10.0)) / 10.0

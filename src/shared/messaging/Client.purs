@@ -28,7 +28,6 @@ sendMessage msg timeoutMs = do
   resp <- sequential (parallel (Runtime.sendMessage msg) <|> parallel timeoutAff)
   -- Reject null/undefined responses (no listener handled the message)
   unless (isPresentForeign resp) $ throwError (error "No response received")
-  -- Validate response shape and check protocol-level errors.
   let mErr = checkErrorResponse resp
   case mErr of
     Left decodeErr -> throwError (error ("Malformed service worker response: " <> decodeErr))
@@ -39,8 +38,6 @@ sendMessage msg timeoutMs = do
     delay (Aff.Milliseconds (toNumber timeoutMs))
     throwError (error "Request timeout")
 
--- | Safely check if a response is an error message.
--- | Returns Just errorMessage if it is, Nothing otherwise.
 checkErrorResponse :: Foreign -> Either String (Maybe String)
 checkErrorResponse resp =
   case decodeMessage resp of
@@ -48,7 +45,6 @@ checkErrorResponse resp =
     Right (ErrorMessage r) -> Right (Just r.error)
     Right _ -> Right Nothing
 
--- | Initialize Gemini Nano session
 initialize :: String -> OutputLanguage -> Aff Foreign
 initialize prompt outputLang = do
   reqId <- liftEffect WebApi.randomUUID
@@ -60,7 +56,6 @@ initialize prompt outputLang = do
         }
   sendMessage msg C.timeoutInitRequest
 
--- | Request tweet evaluation
 evaluateTweet
   :: { tweetId :: String
      , textContent :: String
@@ -81,7 +76,6 @@ evaluateTweet req = do
         }
   sendMessage msg C.timeoutEvaluateRequest
 
--- | Get session status
 getSessionStatus :: Aff Foreign
 getSessionStatus = do
   reqId <- liftEffect WebApi.randomUUID

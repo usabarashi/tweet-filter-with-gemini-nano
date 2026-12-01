@@ -1,4 +1,3 @@
-// FFI for chrome.offscreen API
 
 export const createDocumentImpl = (opts) => () => {
   return chrome.offscreen.createDocument({

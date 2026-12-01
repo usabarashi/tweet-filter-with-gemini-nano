@@ -13,7 +13,6 @@
       <p class="subtitle">Filter tweets with Gemini Nano AI based on your prompt</p>
     </header>
 
-    <!-- Filter Section -->
     <div class="form-section">
       <div class="form-group">
         <label class="switch-label">
@@ -25,7 +24,6 @@
         </label>
       </div>
 
-      <!-- Filter Prompt Input -->
       <div class="form-group">
         <label for="prompt">Filter Prompt:</label>
         <textarea
@@ -41,7 +39,6 @@
         </p>
       </div>
 
-      <!-- Output Language -->
       <div class="form-group">
         <label for="output-language">Output Language:</label>
         <select id="output-language" class="select-input">
@@ -54,7 +51,6 @@
         </p>
       </div>
 
-      <!-- Console Logs -->
       <div class="form-group">
         <label class="switch-label">
           <span>Enable console logs</span>
@@ -71,9 +67,7 @@
         <button id="reset-btn" class="secondary">Reset to Default</button>
       </div>
 
-    <!-- Model Section -->
     <div class="status-section">
-      <!-- Gemini Nano API Requirements -->
       <div class="requirements-box">
         <p><strong>Requirements:</strong></p>
         <p><span>Chrome 131+ with the following flags enabled:</span> <a href="https://developer.chrome.com/docs/ai/prompt-api" target="_blank" rel="noopener noreferrer" class="doc-link" aria-label="Official Documentation"></a></p>
@@ -112,14 +106,12 @@
         </ul>
       </div>
 
-      <!-- Model Status / Download Button -->
       <button id="init-gemini-btn" class="init-gemini-btn" disabled>
         Checking...
       </button>
     </div>
   </div>
 
-  <!-- Toast Notification -->
   <div id="save-status" class="save-status"></div>
 
   <script type="module" src="index.ts"></script>

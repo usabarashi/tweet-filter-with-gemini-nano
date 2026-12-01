@@ -68,7 +68,6 @@ main = do
         Exception.throw ("Trace replay failed: " <> show err)
       Right _ -> Console.log "All tests passed!"
 
--- | OutputLanguage round-trip
 testOutputLanguage :: Effect Unit
 testOutputLanguage = do
   Console.log "  [OutputLanguage]"
@@ -91,7 +90,6 @@ testMediaType = do
   assert "Case-insensitive parse IMAGE" $ parseMediaType " IMAGE " == Just Image
   assert "Invalid media type" $ parseMediaType "video" == Nothing
 
--- | Constants are defined
 testConstants :: Effect Unit
 testConstants = do
   Console.log "  [Constants]"
@@ -99,12 +97,10 @@ testConstants = do
   assert "initRequest defined" $ C.initRequest /= ""
   assert "evaluateRequest defined" $ C.evaluateRequest /= ""
 
--- | Encode/decode roundtrip tests
 testProtocolRoundtrip :: Effect Unit
 testProtocolRoundtrip = do
   Console.log "  [Protocol Roundtrip]"
 
-  -- InitRequest roundtrip
   let msg1 = Types.InitRequest
         { requestId: "req-1", timestamp: 1000.0
         , config: { prompt: "filter prompt", outputLanguage: En } }
@@ -115,7 +111,6 @@ testProtocolRoundtrip = do
       assert "InitRequest.config.prompt" $ r.config.prompt == "filter prompt"
     _ -> failWith "InitRequest roundtrip"
 
-  -- EvaluateResponse roundtrip
   let msg2 = Types.EvaluateResponse
         { requestId: "req-2", timestamp: 2000.0, tweetId: "tw-1"
         , shouldShow: false, cacheHit: true, evaluationTime: 42.5
@@ -130,7 +125,6 @@ testProtocolRoundtrip = do
       assert "EvalResp.error" $ isNothing r.error
     _ -> failWith "EvaluateResponse roundtrip"
 
-  -- EvaluateRequest roundtrip (media + quotedTweet)
   let msgMedia = Types.EvaluateRequest
         { requestId: "req-media", timestamp: 2100.0, tweetId: "tw-media"
         , textContent: "hello"
@@ -149,7 +143,6 @@ testProtocolRoundtrip = do
         map _.media r.quotedTweet == Just (Just [{ mediaType: Image, url: "https://example.com/q.jpg" }])
     _ -> failWith "EvaluateRequest roundtrip with media"
 
-  -- CacheCheckRequest roundtrip (regression target)
   let msg3 = Types.CacheCheckRequest
         { requestId: "req-3", timestamp: 3000.0
         , tweetIds: ["a", "b", "c"] }
@@ -159,7 +152,6 @@ testProtocolRoundtrip = do
       assert "CacheCheckReq.tweetIds" $ r.tweetIds == ["a", "b", "c"]
     _ -> failWith "CacheCheckRequest roundtrip"
 
-  -- CacheCheckResponse roundtrip (regression target)
   let results = Object.fromHomogeneous { a: true, b: false }
   let msg4 = Types.CacheCheckResponse
         { requestId: "req-4", timestamp: 4000.0, results }
@@ -170,7 +162,6 @@ testProtocolRoundtrip = do
       assert "CacheCheckResp.results.b" $ Object.lookup "b" r.results == Just false
     _ -> failWith "CacheCheckResponse roundtrip"
 
-  -- ErrorMessage roundtrip (nullable originalRequestId)
   let msg5 = Types.ErrorMessage
         { requestId: "req-5", timestamp: 5000.0
         , error: "something failed", originalRequestId: Just "orig-1" }
@@ -181,7 +172,6 @@ testProtocolRoundtrip = do
       assert "ErrorMsg.originalRequestId" $ r.originalRequestId == Just "orig-1"
     _ -> failWith "ErrorMessage roundtrip"
 
-  -- ErrorMessage with Nothing originalRequestId
   let msg6 = Types.ErrorMessage
         { requestId: "req-6", timestamp: 6000.0
         , error: "another error", originalRequestId: Nothing }
@@ -191,7 +181,6 @@ testProtocolRoundtrip = do
       assert "ErrorMsg.origReqId Nothing" $ isNothing r.originalRequestId
     _ -> failWith "ErrorMessage roundtrip (Nothing)"
 
-  -- SessionStatusResponse roundtrip
   let msg7 = Types.SessionStatusResponse
         { requestId: "req-7", timestamp: 7000.0
         , initialized: true, isMultimodal: false
@@ -208,20 +197,16 @@ testProtocolRoundtrip = do
         Nothing -> failWith "SessionStatus.currentConfig should be Just"
     _ -> failWith "SessionStatusResponse roundtrip"
 
--- | Malformed input tests
 testMalformedInput :: Effect Unit
 testMalformedInput = do
   Console.log "  [Malformed Input]"
 
-  -- Empty object: missing "type" field
   let r1 = Types.decodeMessage (unsafeToForeign {})
   assertLeft "empty object" r1
 
-  -- Missing requestId
   let r2 = Types.decodeMessage (unsafeToForeign { "type": C.initRequest })
   assertLeft "missing requestId" r2
 
-  -- Wrong type for boolean field
   let wrongType = unsafeToForeign $ Object.fromHomogeneous
         { "type": unsafeToForeign C.evaluateResponse
         , requestId: unsafeToForeign "r1"
@@ -234,12 +219,10 @@ testMalformedInput = do
   let r3 = Types.decodeMessage wrongType
   assertLeft "wrong type for shouldShow" r3
 
--- | Required field regression tests (cacheCheckRequest.tweetIds, cacheCheckResponse.results)
 testRequiredFieldRegression :: Effect Unit
 testRequiredFieldRegression = do
   Console.log "  [Required Field Regression]"
 
-  -- CacheCheckRequest without tweetIds
   let noTweetIds = unsafeToForeign $ Object.fromHomogeneous
         { "type": unsafeToForeign C.cacheCheckRequest
         , requestId: unsafeToForeign "r1"
@@ -251,7 +234,6 @@ testRequiredFieldRegression = do
       assert "missing tweetIds mentions field" $ isJust $ indexOf (Pattern "tweetIds") err
     Right _ -> failWith "should fail on missing tweetIds"
 
-  -- CacheCheckResponse without results
   let noResults = unsafeToForeign $ Object.fromHomogeneous
         { "type": unsafeToForeign C.cacheCheckResponse
         , requestId: unsafeToForeign "r2"

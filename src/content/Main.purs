@@ -83,10 +83,8 @@ main = do
 
 cleanupAll :: ContentScriptState -> Effect Unit
 cleanupAll state = do
-  -- Remove storage listeners
   EffectUtils.runCleanupRef state.configChangeCleanupRef
   EffectUtils.runCleanupRef state.loggerCleanupRef
-  -- Cancel retry timer and tear down active runtime
   disableFiltering state.activeRuntimeRef state.retryTimerRef
 
 initializeContentScript :: ContentScriptState -> Aff Unit

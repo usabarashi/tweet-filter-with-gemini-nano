@@ -35,7 +35,6 @@ type FullConfig =
   , outputLanguage :: OutputLanguage
   }
 
--- | Sum type for all extension messages
 data Message
   = InitRequest
       { requestId :: String
@@ -104,7 +103,6 @@ data Message
       , originalRequestId :: Maybe String
       }
 
--- | Get the message type string
 messageType :: Message -> String
 messageType (InitRequest _) = C.initRequest
 messageType (InitResponse _) = C.initResponse
@@ -118,7 +116,6 @@ messageType (SessionStatusResponse _) = C.sessionStatusResponse
 messageType (ReinitRequest _) = C.reinitRequest
 messageType (ErrorMessage _) = C.errorType
 
--- | Get requestId from any message
 requestId :: Message -> String
 requestId (InitRequest r) = r.requestId
 requestId (InitResponse r) = r.requestId
@@ -136,7 +133,6 @@ isInitResponseSuccess :: forall r. { success :: Boolean, error :: Maybe String |
 isInitResponseSuccess response =
   response.success && isNothing response.error
 
--- | Encode a Message to Foreign for chrome.runtime.sendMessage
 encodeMessage :: Message -> Foreign
 encodeMessage msg = unsafeToForeign (toObj msg)
   where
@@ -259,12 +255,10 @@ encodeMessage msg = unsafeToForeign (toObj msg)
   encodeNullableQuotedTweet Nothing = unsafeToForeign (toNullable (Nothing :: Maybe Foreign))
   encodeNullableQuotedTweet (Just qt) = encodeQuotedTweet qt
 
--- | Decode a Foreign value into a Message by dispatching on the "type" field.
 -- | Total: validates the top-level shape before any unsafeFromForeign cast.
 decodeMessage :: Foreign -> Either String Message
 decodeMessage = decodeMessageUnsafe
 
--- | Require a String field, validated via readString (checks JS tagOf).
 requireString :: String -> Object Foreign -> Either String String
 requireString key obj = case Object.lookup key obj of
   Nothing -> Left ("Missing required field: '" <> key <> "'")
@@ -272,7 +266,6 @@ requireString key obj = case Object.lookup key obj of
     Left _ -> Left ("Field '" <> key <> "': expected String, found " <> typeOf v)
     Right s -> Right s
 
--- | Require a Boolean field, validated via readBoolean.
 requireBoolean :: String -> Object Foreign -> Either String Boolean
 requireBoolean key obj = case Object.lookup key obj of
   Nothing -> Left ("Missing required field: '" <> key <> "'")
@@ -280,7 +273,6 @@ requireBoolean key obj = case Object.lookup key obj of
     Left _ -> Left ("Field '" <> key <> "': expected Boolean, found " <> typeOf v)
     Right b -> Right b
 
--- | Require a Number field, validated via readNumber.
 requireNumber :: String -> Object Foreign -> Either String Number
 requireNumber key obj = case Object.lookup key obj of
   Nothing -> Left ("Missing required field: '" <> key <> "'")
@@ -288,8 +280,6 @@ requireNumber key obj = case Object.lookup key obj of
     Left _ -> Left ("Field '" <> key <> "': expected Number, found " <> typeOf v)
     Right n -> Right n
 
--- | Require an Array field, validated via isArray.
--- | Element types are validated by callers when needed.
 requireArray :: forall a. String -> Object Foreign -> Either String (Array a)
 requireArray key obj = case Object.lookup key obj of
   Nothing -> Left ("Missing required field: '" <> key <> "'")
@@ -302,7 +292,6 @@ requireStringArray key obj = do
   arr <- requireArray key obj :: Either String (Array Foreign)
   traverse decodeStringValue arr
 
--- | Require a nested Object field, validated via typeof check.
 requireObj :: forall a. String -> Object Foreign -> Either String (Object a)
 requireObj key obj = case Object.lookup key obj of
   Nothing -> Left ("Missing required field: '" <> key <> "'")
@@ -421,7 +410,6 @@ decodeMessageUnsafe raw =
       ts <- requireNumber "timestamp" obj
       decodeByType obj t reqId ts
 
--- | Dispatch decoding by message type string.
 decodeByType :: Object Foreign -> String -> String -> Number -> Either String Message
 decodeByType obj t reqId ts
   | t == C.initRequest = do

@@ -15,7 +15,6 @@ import Foreign.Object as Object
 import Shared.Constants (storageKeyFilterConfig)
 import Shared.Types.Storage (FilterConfig, OutputLanguage, defaultFilterConfig, normalizeFilterConfig, outputLanguageToString, parseOutputLanguage)
 
--- | Read filter configuration from chrome.storage.sync
 getFilterConfig :: Aff FilterConfig
 getFilterConfig = do
   result <- ChromeStorage.syncGet [ storageKeyFilterConfig ]
@@ -28,7 +27,6 @@ getFilterConfig = do
         Nothing -> pure defaultFilterConfig
         Just val -> liftEffect $ mergeWithDefaults val
 
--- | Write filter configuration to chrome.storage.sync
 setFilterConfig :: FilterConfig -> Aff Unit
 setFilterConfig config = do
   let
@@ -42,7 +40,6 @@ setFilterConfig config = do
     data_ = unsafeToForeign $ Object.singleton storageKeyFilterConfig encoded
   ChromeStorage.syncSet data_
 
--- | Listen for filter config changes
 onFilterConfigChange :: (FilterConfig -> Effect Unit) -> Effect (Effect Unit)
 onFilterConfigChange callback =
   ChromeStorage.onChanged \changes area -> do
@@ -64,8 +61,7 @@ onFilterConfigChange callback =
                       config <- mergeWithDefaults newVal
                       callback config
 
--- | Merge saved values with defaults.
--- | Gracefully degrades to defaults on any decode error, logging warnings.
+-- | Degrades to defaults on any decode error, logging warnings.
 -- | Uses Effect.Console directly to avoid circular dependency with Logger.
 mergeWithDefaults :: Foreign -> Effect FilterConfig
 mergeWithDefaults val = do

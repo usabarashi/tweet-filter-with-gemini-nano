@@ -48,7 +48,6 @@ data SessionRuntime
       , sessionType :: SessionType
       }
 
--- | Create a new session manager
 new :: Ref Logger.LoggerState -> Effect (Ref SessionState)
 new loggerRef = do
   lock <- EAVar.new unit
@@ -58,14 +57,12 @@ new loggerRef = do
     , logger: loggerRef
     }
 
--- | Initialize session with config.
 -- | Uses a mutex to serialize concurrent initialization requests.
 initialize :: Ref SessionState -> SessionConfig -> Aff InitializeResult
 initialize stateRef config = do
   let normalized = config { prompt = normalizePrompt config.prompt }
   withInitLock stateRef (initializeImpl stateRef normalized)
 
--- | Internal initialization logic (called under lock)
 initializeImpl :: Ref SessionState -> SessionConfig -> Aff InitializeResult
 initializeImpl stateRef config = do
   state <- liftEffect $ Ref.read stateRef
@@ -79,7 +76,6 @@ initializeImpl stateRef config = do
         for_ previous (destroyStandaloneSession state.logger)
       pure initialized
 
--- | Internal initialization logic.
 -- | Config is only committed to state after a session is successfully created.
 doInitialize :: Ref SessionState -> SessionConfig -> Aff InitializeResult
 doInitialize stateRef config = do
@@ -103,8 +99,6 @@ initMultimodal stateRef loggerRef config langStr = do
       liftEffect $ Logger.warn loggerRef "[SessionManager] Multimodal init failed, falling back to text-only"
       initTextOnly stateRef config
 
--- | Initialize text-only session.
--- | Config is only committed to state on success.
 initTextOnly :: Ref SessionState -> SessionConfig -> Aff InitializeResult
 initTextOnly stateRef config = do
   state <- liftEffect $ Ref.read stateRef
@@ -125,7 +119,6 @@ initTextOnly stateRef config = do
           liftEffect $ Logger.logError state.logger "[SessionManager] Failed to create text-only session"
           pure (InitializeFailed TextSessionCreateFailed)
 
--- | Create a cloned session for evaluation.
 -- | Atomic: holds initLock to prevent destroy from racing.
 createClonedSession :: Ref SessionState -> Aff GeminiNano.LanguageModelSession
 createClonedSession stateRef =
@@ -135,11 +128,10 @@ createClonedSession stateRef =
       Uninitialized -> throwError (error "Base session not initialized")
       Initialized runtime -> GeminiNano.cloneSession runtime.baseSession (toNullable Nothing)
 
--- | Destroy the current session (acquires initLock).
 destroy :: Ref SessionState -> Aff Unit
 destroy stateRef = withInitLock stateRef (destroyImpl stateRef)
 
--- | Internal: destroy session. Caller must hold initLock.
+-- | Caller must hold initLock.
 destroyImpl :: Ref SessionState -> Aff Unit
 destroyImpl stateRef = do
   state <- liftEffect $ Ref.read stateRef
@@ -150,27 +142,22 @@ destroyImpl stateRef = do
       liftEffect $ Ref.modify_ (_ { runtime = Uninitialized }) stateRef
       liftEffect $ Logger.log state.logger "[SessionManager] Base session destroyed"
 
--- | Check if session is initialized
 isInitialized :: Ref SessionState -> Effect Boolean
 isInitialized stateRef =
   map (isInitializedRuntime <<< _.runtime) (Ref.read stateRef)
 
--- | Check if multimodal is enabled
 isMultimodalEnabled :: Ref SessionState -> Effect Boolean
 isMultimodalEnabled stateRef =
   map (sessionTypeSupportsMultimodal <<< getSessionTypeFromRuntime <<< _.runtime) (Ref.read stateRef)
 
--- | Get session type
 getSessionType :: Ref SessionState -> Effect (Maybe SessionType)
 getSessionType stateRef =
   map (getSessionTypeFromRuntime <<< _.runtime) (Ref.read stateRef)
 
--- | Get current config
 getCurrentConfig :: Ref SessionState -> Effect (Maybe SessionConfig)
 getCurrentConfig stateRef =
   map (getCurrentConfigFromRuntime <<< _.runtime) (Ref.read stateRef)
 
--- | Get filter criteria prompt if configured
 getFilterCriteria :: Ref SessionState -> Effect (Maybe String)
 getFilterCriteria stateRef =
   map (map _.prompt <<< getCurrentConfigFromRuntime <<< _.runtime) (Ref.read stateRef)

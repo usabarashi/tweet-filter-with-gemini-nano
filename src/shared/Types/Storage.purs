@@ -30,7 +30,6 @@ parseOutputLanguage str = case normalizeToken str of
   "ja" -> Right Ja
   other -> Left ("invalid outputLanguage: " <> other)
 
--- | Session type ADT instead of stringly-typed Maybe String
 data SessionType = Multimodal | TextOnly
 
 derive instance eqSessionType :: Eq SessionType

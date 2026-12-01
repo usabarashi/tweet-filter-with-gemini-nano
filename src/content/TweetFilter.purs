@@ -65,14 +65,12 @@ dequeueQueue q = case uncons q.front of
       Just { head: item, tail: rest } ->
         Just { item, next: rebuilt { front = rest } }
 
--- | Create a new TweetFilter
 new :: Ref Logger.LoggerState -> Effect (Ref FilterState)
 new loggerRef = do
   Logger.log loggerRef "[TweetFilter] Initialized (delegating to service worker)"
   lock <- EAVar.new unit
   Ref.new { queue: emptyQueue, processingLock: lock, generation: 0, logger: loggerRef }
 
--- | Queue a tweet for processing
 processTweet :: Ref FilterState -> TweetData -> Effect Unit
 processTweet ref tweet = do
   currentGeneration <- getGeneration ref
@@ -81,7 +79,6 @@ processTweet ref tweet = do
     Logger.log state.logger "[Tweet Filter] Skipping completely empty tweet"
     Dom.markAsProcessed tweet.element
   else do
-    -- Skip already processed
     processed <- Dom.isProcessed tweet.element
     unless processed do
       enqueued <- Ref.modify' (\s ->
@@ -93,9 +90,7 @@ processTweet ref tweet = do
       when enqueued $
         processQueue ref currentGeneration
 
--- | Process the queue serially.
--- | Uses AVar.tryTake for non-blocking mutex acquisition: if the lock is
--- | already taken (processing in progress), this is a no-op.
+-- | Uses AVar.tryTake, so calling it while processing is in progress is a no-op.
 processQueue :: Ref FilterState -> Int -> Effect Unit
 processQueue ref generation = do
   state <- Ref.read ref
@@ -134,7 +129,6 @@ processLoop ref generation = do
                   Logger.logError logger ("[Tweet Filter] Failed to evaluate tweet: " <> show err)
           liftEffect $ Dom.markAsProcessed tweet.element
 
-        -- Stop loop if extension context was invalidated
         contextValid <- liftEffect Runtime.isContextValid
         when contextValid do
           stale' <- liftEffect $ isStaleGeneration ref generation
@@ -144,8 +138,6 @@ processLoop ref generation = do
             when stillValid $
               processLoop ref generation
 
--- | Send evaluation request and act on the result.
--- | Decodes the response with the typed decoder for type-safe field access.
 evaluateTweet :: Ref FilterState -> TweetData -> Aff Unit
 evaluateTweet ref tweet = do
   logger <- liftEffect $ getLogger ref
@@ -172,7 +164,6 @@ evaluateTweet ref tweet = do
     UnexpectedResponse msgType ->
       liftEffect $ Logger.logError logger ("[Tweet Filter] Unexpected response type: " <> msgType)
 
--- | Remove and return the first item from the queue
 dequeue :: Ref FilterState -> Effect (Maybe TweetData)
 dequeue ref =
   Ref.modify' update ref
@@ -184,7 +175,6 @@ dequeue ref =
       , value: Just item
       }
 
--- | Destroy the filter, clearing the queue, signalling cancellation, and resetting the lock.
 destroy :: Ref FilterState -> Effect Unit
 destroy ref = do
   state <- Ref.read ref

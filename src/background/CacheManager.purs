@@ -20,7 +20,6 @@ import Foreign.Object (Object)
 import Foreign.Object as Object
 import Shared.Logger as Logger
 
--- Storage keys
 cacheKey :: String
 cacheKey = "tweet-filter-cache"
 
@@ -30,7 +29,6 @@ orderKey = "tweet-filter-cache-order"
 maxCacheSize :: Int
 maxCacheSize = 500
 
--- | Cache manager state
 type CacheState =
   { lock :: AVar Unit
   , logger :: Ref Logger.LoggerState
@@ -40,13 +38,11 @@ data CacheError
   = DecodeError String
   | StorageError String
 
--- | Create a new cache manager
 new :: Ref Logger.LoggerState -> Aff CacheState
 new loggerRef = do
   lock <- AVar.new unit
   pure { lock, logger: loggerRef }
 
--- | Acquire lock, run action, release lock (exception-safe via bracket)
 withLock :: CacheState -> Aff ~> Aff
 withLock state action =
   bracket
@@ -54,8 +50,7 @@ withLock state action =
     (\_ -> AVar.put unit state.lock)
     (\_ -> action)
 
--- | Get a cached evaluation result, updating LRU order.
--- | Degrades to cache-miss on storage corruption.
+-- | Degrades to a cache miss on storage corruption.
 get :: CacheState -> String -> Aff (Maybe Boolean)
 get state tweetId = withLock state do
   stateResult <- loadStorageState [ cacheKey, orderKey ]
@@ -75,7 +70,6 @@ get state tweetId = withLock state do
               pure (Just val)
             Right _ -> pure (Just val)
 
--- | Set a cached evaluation result.
 -- | Warns on storage corruption instead of crashing.
 set :: CacheState -> String -> Boolean -> Aff Unit
 set state tweetId shouldShow = withLock state do
@@ -102,7 +96,6 @@ set state tweetId shouldShow = withLock state do
         Right _ ->
           liftEffect $ Logger.log state.logger ("[CacheManager] Cached tweet " <> tweetId <> ": " <> show shouldShow)
 
--- | Check if a tweet is cached (locked for consistency).
 -- | Returns false on storage corruption.
 has :: CacheState -> String -> Aff Boolean
 has state tweetId = withLock state do
@@ -114,7 +107,6 @@ has state tweetId = withLock state do
     Right { cache } ->
       pure (Object.member tweetId cache)
 
--- | Get batch of cached results (locked for consistency).
 -- | Returns empty results on storage corruption.
 getBatch :: CacheState -> Array String -> Aff (Object Boolean)
 getBatch state tweetIds = withLock state do
@@ -131,13 +123,10 @@ getBatch state tweetIds = withLock state do
         )
         tweetIds
 
--- | Clear the cache
 clear :: CacheState -> Aff Unit
 clear state = withLock state do
   ChromeStorage.sessionRemove [ cacheKey, orderKey ]
   liftEffect $ Logger.log state.logger "[CacheManager] Cache cleared"
-
--- Helpers
 
 loadStorageState :: Array String -> Aff (Either CacheError { cache :: Object Boolean, order :: Array String })
 loadStorageState keys = do
