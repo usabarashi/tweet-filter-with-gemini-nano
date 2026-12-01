@@ -11,6 +11,8 @@ import Data.Nullable (toNullable)
 import Data.String.CodeUnits (indexOf)
 import Data.String.Pattern (Pattern(..))
 import Effect (Effect)
+import Effect.Aff (launchAff_, try)
+import Effect.Class (liftEffect)
 import Effect.Console as Console
 import Effect.Exception as Exception
 import Foreign (unsafeToForeign)
@@ -26,6 +28,8 @@ import Shared.Messaging.Types as Types
 import Shared.Storage as Storage
 import Shared.Types.Storage (OutputLanguage(..), SessionType(..), outputLanguageFromString, outputLanguageToString, parseOutputLanguage, sessionTypeFromString)
 import Shared.Types.Tweet (MediaType(..), RepostInfo(..), mediaTypeToString, parseMediaType, isRepost, repostedBy)
+import Test.Assert (assert, assertLeft, failWith)
+import Test.TraceReplay as TraceReplay
 
 main :: Effect Unit
 main = do
@@ -54,7 +58,16 @@ main = do
   testEvaluateOutcomeDecode
   testRepostInfoModel
 
-  Console.log "All tests passed!"
+  -- The trace replay suite drives real production modules through the TLA+
+  -- counterexample traces, so it needs the Aff runtime. The final success message
+  -- is printed from inside the Aff so a failure cannot be masked by it.
+  launchAff_ do
+    result <- try TraceReplay.main
+    liftEffect case result of
+      Left err -> do
+        Console.error ("Trace replay failed: " <> show err)
+        Exception.throw ("Trace replay failed: " <> show err)
+      Right _ -> Console.log "All tests passed!"
 
 -- | OutputLanguage round-trip
 testOutputLanguage :: Effect Unit
@@ -573,21 +586,3 @@ testRepostInfoModel = do
   assert "reposted -> username kept" $ repostedBy repostedWithUser == Just "@alice"
   assert "reposted without user allowed" $ repostedBy (Reposted Nothing) == Nothing
 
--- Helpers
-
-assert :: String -> Boolean -> Effect Unit
-assert label true = Console.log ("    PASS: " <> label)
-assert label false = do
-  Console.error ("    FAIL: " <> label)
-  Exception.throw ("Test failed: " <> label)
-
-assertLeft :: forall a. String -> Either String a -> Effect Unit
-assertLeft label (Left _) = Console.log ("    PASS: " <> label <> " -> Left")
-assertLeft label (Right _) = do
-  Console.error ("    FAIL: " <> label <> " should be Left")
-  Exception.throw ("Test failed: " <> label)
-
-failWith :: String -> Effect Unit
-failWith label = do
-  Console.error ("    FAIL: " <> label)
-  Exception.throw ("Test failed: " <> label)
