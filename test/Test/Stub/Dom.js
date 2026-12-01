@@ -29,17 +29,12 @@ const makeElement = () => {
   return element;
 };
 
-let elementCount = 0;
 let documentCaptured = false;
 let savedDocument;
 
-const newElement = () => {
-  elementCount += 1;
-  return makeElement();
-};
+const newElement = () => makeElement();
 
 const install = () => {
-  elementCount = 0;
   // Capture once, even when `document` is absent (descriptor is undefined).
   if (!documentCaptured) {
     savedDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
@@ -67,6 +62,4 @@ const uninstall = () => {
 
 const documentPresent = () => typeof globalThis.document !== "undefined";
 
-const createdElementCount = () => elementCount;
-
-export { newElement, install, uninstall, documentPresent, createdElementCount };
+export { newElement, install, uninstall, documentPresent };

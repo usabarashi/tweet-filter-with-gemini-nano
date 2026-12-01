@@ -1,4 +1,3 @@
--- | Shared assertions for the Node test suites.
 module Test.Assert
   ( assert
   , assertEqual

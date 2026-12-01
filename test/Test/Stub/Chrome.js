@@ -21,8 +21,6 @@ let sentLog = [];
 let pendingSends = [];
 let nextSendId = 0;
 
-let createdDocuments = 0;
-let closedDocuments = 0;
 
 const clone = (value) => {
   if (value === undefined) return undefined;
@@ -55,8 +53,6 @@ const reset = () => {
   sentLog = [];
   pendingSends = [];
   nextSendId = 0;
-  createdDocuments = 0;
-  closedDocuments = 0;
 };
 
 // Globals replaced by the stub are captured so uninstall() can restore whatever
@@ -136,12 +132,10 @@ const install = () => {
     },
     offscreen: {
       createDocument: () => {
-        createdDocuments += 1;
         offscreenContextsPresent = true;
         return Promise.resolve();
       },
       closeDocument: () => {
-        closedDocuments += 1;
         offscreenContextsPresent = false;
         return Promise.resolve();
       },
@@ -168,9 +162,6 @@ const pendingCount = () => pendingSends.length;
 
 const sentMessages = () => sentLog.map((entry) => clone(entry.message));
 
-const pendingMessages = () => pendingSends.map((entry) => clone(entry.message));
-
-// Resolve the pending send with the given index. Returns true when it was still open.
 const resolveSend = (id) => (response) => () => {
   const index = pendingSends.findIndex((entry) => entry.id === id && !entry.settled);
   if (index < 0) return false;
@@ -194,30 +185,19 @@ const setOffscreenContextsPresent = (present) => () => {
   offscreenContextsPresent = present;
 };
 
-const sessionStoreKeys = () => Object.keys(sessionStore);
-
 const chromePresent = () => typeof globalThis.chrome !== "undefined";
 
 const languageModelPresent = () => typeof globalThis.LanguageModel !== "undefined";
 
-const createdDocumentCount = () => createdDocuments;
-
-const closedDocumentCount = () => closedDocuments;
-
 export {
   install,
   uninstall,
-  reset,
   sendCount,
   pendingCount,
   sentMessages,
-  pendingMessages,
   resolveSend,
   resolveAllPending,
   setOffscreenContextsPresent,
-  sessionStoreKeys,
   chromePresent,
   languageModelPresent,
-  createdDocumentCount,
-  closedDocumentCount,
 };

@@ -58,9 +58,8 @@ main = do
   testEvaluateOutcomeDecode
   testRepostInfoModel
 
-  -- The trace replay suite drives real production modules through the TLA+
-  -- counterexample traces, so it needs the Aff runtime. The final success message
-  -- is printed from inside the Aff so a failure cannot be masked by it.
+  -- The trace replay suite needs the Aff runtime; the success message is printed
+  -- inside it so a failure cannot be masked.
   launchAff_ do
     result <- try TraceReplay.main
     liftEffect case result of

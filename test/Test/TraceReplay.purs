@@ -40,7 +40,7 @@ import Content.Main as ContentMain
 import Content.TweetFilter as TweetFilter
 import Content.TweetObserver as TweetObserver
 import Data.Array as Array
-import Data.Either (Either(..), isLeft, isRight)
+import Data.Either (Either(..), isRight)
 import Data.Foldable (for_)
 import Data.Int (toNumber)
 import Data.Maybe (Maybe(..), fromMaybe, isNothing)
@@ -72,10 +72,6 @@ import Shared.Types.Tweet (RepostInfo(..), TweetData)
 import Test.Assert (assert, assertEqual, failWith)
 import Test.Stub.Chrome as StubChrome
 import Test.Stub.Dom as StubDom
-
------------------------------------------------------------------------------
--- | Replay driver
------------------------------------------------------------------------------
 
 -- | A single step of a counterexample trace: the TLA+ action name from the model
 -- | checker output plus the action the interpreter has to perform.
@@ -157,8 +153,7 @@ drainTransport = go 3
 awaitBounded :: Aff Boolean -> Aff Unit
 awaitBounded check = void $ waitFor 200 check
 
--- | Join a worker fiber, killing it if it does not finish within 500ms. Used by the
--- | finisher of the queue scenario so no worker is left parked on a test AVar.
+-- | Join a worker fiber, killing it when it does not finish within 500ms.
 joinOrKill :: String -> Fiber Unit -> Aff Unit
 joinOrKill label fiber = do
   gate <- AVar.empty
@@ -225,10 +220,8 @@ scenario title action = do
       liftEffect $ Console.error ("  [FAIL] " <> title <> ": " <> firstLineOf (show err))
       throwError err
 
------------------------------------------------------------------------------
 -- | Scenario 1: BgFibersBounded - unbounded Background handler fibers
------------------------------------------------------------------------------
-
+-- |
 -- | Model trace (modeling/TweetFilter.cfg):
 -- |
 -- |   SendInitRequest -> BgHandle -> SendInitRequest -> BgHandle -> ...
@@ -322,7 +315,6 @@ scenarioBgFibers = do
           [ 0, 0, 0 ]
           heldCallbacks
 
-      -- Release the transport so the scenario leaves no blocked fiber behind.
       liftEffect $ StubChrome.resolveAllPending $ Types.encodeMessage
         ( Types.InitResponse
             { requestId: "", timestamp: 0.0, success: false
@@ -333,17 +325,13 @@ scenarioBgFibers = do
       assertEventually "all three offscreen sends were resolved" do
         n <- liftEffect StubChrome.pendingCount
         pure (n == 0)
-      -- Per-invocation callbacks: [1,1,1] means each of the three handlers reached
-      -- its own sendResponse call. No claim is made about the fibers terminating.
       assertEventually "each handler reached its response step" do
         callbacks <- liftEffect $ Ref.read callbacksRef
         pure (callbacks == [ 1, 1, 1 ])
       pure unit
 
------------------------------------------------------------------------------
 -- | Scenario 2: ChannelsBounded - rapid config changes / reinit flood
------------------------------------------------------------------------------
-
+-- |
 -- | Model trace (modeling/TweetFilter.cfg):
 -- |
 -- |   ConfigChange -> Reinit -> ConfigChange -> Reinit -> ConfigChange -> Reinit
@@ -354,9 +342,8 @@ scenarioBgFibers = do
 -- |
 -- | Production: `onConfigChange` serializes reinits through
 -- | `configChangeInProgressRef` and keeps only the newest pending config in
--- | `pendingConfigRef`. The replay shows the trace no longer reproduces: at most
--- | one reinit is in flight and intermediate configs are coalesced away (the
--- | latest config wins).
+-- | `pendingConfigRef`. The trace does not reproduce: at most one reinit is in
+-- | flight and intermediate configs are coalesced away (the latest config wins).
 data ConfigFloodAction
   = ChangeConfig String
   | DeliverReinitResponse
@@ -382,8 +369,7 @@ scenarioConfigFlood = do
   inProgressRef <- liftEffect $ Ref.new false
   pendingConfigRef <- liftEffect $ Ref.new (Nothing :: Maybe FilterConfig)
   let
-    -- Completion signal owned by the production worker: the config-change drain
-    -- flag, the pending slot, and the transport must all be idle.
+    -- Idle signal owned by the production worker: drain flag, pending slot, transport.
     completion = do
       liftEffect $ StubChrome.resolveAllPending teardownResponse
       awaitBounded do
@@ -412,7 +398,6 @@ scenarioConfigFlood = do
               liftEffect $ BackgroundMain.onConfigChange
                 inProgressRef pendingConfigRef logger depsVar (enabledConfig prompt)
               if sentBefore == 0 then do
-                -- The first change has to reach the offscreen transport.
                 assertEventually "first reinit in flight" do
                   inProgress <- liftEffect $ Ref.read inProgressRef
                   pending <- liftEffect StubChrome.pendingCount
@@ -420,8 +405,6 @@ scenarioConfigFlood = do
                 sent <- liftEffect StubChrome.sendCount
                 pure ("first reinit in flight, sends = " <> show sent)
               else do
-                -- The handler stores the newer config and returns immediately; the
-                -- worker is still busy, so nothing new may be sent.
                 inProgress <- liftEffect $ Ref.read inProgressRef
                 queued <- liftEffect $ Ref.read pendingConfigRef
                 sent <- liftEffect StubChrome.sendCount
@@ -450,9 +433,6 @@ scenarioConfigFlood = do
                     }
                 )
               liftEffect $ assert "held reinit response delivered" resolved
-              -- The deferred config is consumed by a single follow-up send. Full
-              -- quiescence is only observable after that send is answered, which the
-              -- assertion block after this replay does.
               assertEventually "deferred config produced exactly one follow-up send" do
                 sent <- liftEffect StubChrome.sendCount
                 pure (sent == 2)
@@ -473,9 +453,6 @@ scenarioConfigFlood = do
               pure ("reinit prompts = " <> show prompts)
         )
 
-      -- Completion boundary: once the follow-up response is answered the worker has
-      -- nothing left to do, so "no third send" is a claim about the finished run and
-      -- not about a quiet window.
       secondResolved <- liftEffect $ StubChrome.resolveSend 1 $ Types.encodeMessage
         ( Types.InitResponse
             { requestId: "r-reinit-2", timestamp: 0.0, success: true
@@ -492,10 +469,8 @@ scenarioConfigFlood = do
       sentAfter <- liftEffect StubChrome.sendCount
       liftEffect $ assertEqual "exactly two reinits after the worker went idle" 2 sentAfter
 
------------------------------------------------------------------------------
 -- | Scenario 3: NoOrphanedMessagesOnDisable - in-flight evaluate survives disable
------------------------------------------------------------------------------
-
+-- |
 -- | Model trace (modeling/TweetFilter.cfg):
 -- |
 -- |   DiscoverTweet -> SendEvaluateRequest -> ConfigChange(disabled)
@@ -525,8 +500,8 @@ scenarioDisable :: Aff Unit
 scenarioDisable = do
   element <- liftEffect StubDom.newElement
   let
-    -- Completion signal: the transport is settled and the same element carries the
-    -- collapsed marker, i.e. the content handler ran to its DOM step.
+    -- Completion: the element carries the collapsed marker, i.e. the content handler
+    -- ran to its DOM step.
     completion = do
       liftEffect $ StubChrome.resolveAllPending teardownResponse
       awaitBounded do
@@ -617,8 +592,6 @@ scenarioDisable = do
               pure ("in flight after disable = " <> show pending)
   
             DeliverEvaluateResponse -> do
-              -- Baseline for the witness: after disable and before the late reply, the
-              -- same tweet must still be uncollapsed.
               baseline <- liftEffect $ WebApi.getDataset element Constants.collapsedAttribute
               liftEffect $ assertEqual
                 "tweet is not collapsed after disable, before the late reply"
@@ -651,10 +624,8 @@ scenarioDisable = do
         (Just "true")
         (toMaybe collapsed)
 
------------------------------------------------------------------------------
 -- | Scenario 4: OffscreenHandleReinit - queue clear drops pending evaluations
------------------------------------------------------------------------------
-
+-- |
 -- | Model trace (modeling/TweetFilter.cfg / TweetFilter.tla):
 -- |
 -- |   OffscreenEnqueueEvaluation(t1) -> OffscreenEnqueueEvaluation(t2)
@@ -754,9 +725,8 @@ scenarioOffscreenReinit = do
                 AVar.take started
                 pure "t1 holds the evaluation lock (evaluation in progress)"
               else if tag == "t2" then do
-                -- No timing assumption: whether t2 is blocked or not is decided by
-                -- the later observations (t3 must complete while t1 is held, and t2
-                -- must come back DroppedByClear without running its body).
+                -- No timing assertion for t2: the evidence is that t3 completes while t1
+                -- is held and that t2 comes back DroppedByClear without running its body.
                 startEvaluation "t2" do
                   AVar.put unit t2BodyRan
                   pure tag
@@ -822,10 +792,8 @@ scenarioOffscreenReinit = do
                   pure "missing result"
         )
 
------------------------------------------------------------------------------
 -- | Scenario 5: cache miss -> cache write -> cache hit
------------------------------------------------------------------------------
-
+-- |
 -- | Model trace (modeling/TweetFilter.tla):
 -- |
 -- |   BgHandleEvaluateRequest_CacheMiss -> OffscreenEnqueueEvaluation
@@ -847,8 +815,6 @@ cacheTrace =
 scenarioCache :: Aff Unit
 scenarioCache = do
   let
-    -- Both responses are consumed inside the body; the barrier here settles any
-    -- reply left in flight and waits for the transport to be quiet.
     completion = do
       liftEffect $ StubChrome.resolveAllPending teardownResponse
       awaitBounded do
@@ -931,10 +897,6 @@ scenarioCache = do
                   after
               pure "served from cache"
       )
-
------------------------------------------------------------------------------
--- | Entry point
------------------------------------------------------------------------------
 
 -- | Stub lifecycle: install twice, uninstall once, and confirm the previous global
 -- | state is restored. In Node `document`, `chrome` and `LanguageModel` start
