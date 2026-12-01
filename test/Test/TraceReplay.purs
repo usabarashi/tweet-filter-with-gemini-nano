@@ -182,8 +182,16 @@ joinOrKill label fiber = do
 -- |
 -- | Error policy: every cleanup failure is logged. The caller receives the body
 -- | error when the body failed, otherwise the first cleanup error.
-scenarioWith :: String -> Aff Unit -> Aff Unit -> Aff Unit -> Aff Unit -> Aff Unit
-scenarioWith title setup completion teardown body =
+-- | Outcome of a replay run: the body result plus every cleanup failure that
+-- | occurred, in order. Exposed so self-checks can assert that cleanup stayed clean
+-- | instead of inferring it from the body error.
+type ScenarioOutcome =
+  { bodyResult :: Either Error Unit
+  , cleanupErrors :: Array Error
+  }
+
+runScenario :: String -> Aff Unit -> Aff Unit -> Aff Unit -> Aff Unit -> Aff ScenarioOutcome
+runScenario title setup completion teardown body =
   finally teardown do
     setup
     bodyResult <- try (scenario title body)
@@ -200,10 +208,15 @@ scenarioWith title setup completion teardown body =
       cleanupErrors = Array.catMaybes
         [ errorOf completionResult, errorOf drainResult, errorOf finalIdleResult ]
     for_ cleanupErrors (logCleanupFailure title)
-    case bodyResult, Array.head cleanupErrors of
-      Right _, Nothing -> pure unit
-      Right _, Just firstCleanupErr -> throwError firstCleanupErr
-      Left bodyErr, _ -> throwError bodyErr
+    pure { bodyResult, cleanupErrors }
+
+scenarioWith :: String -> Aff Unit -> Aff Unit -> Aff Unit -> Aff Unit -> Aff Unit
+scenarioWith title setup completion teardown body = do
+  outcome <- runScenario title setup completion teardown body
+  case outcome.bodyResult, Array.head outcome.cleanupErrors of
+    Right _, Nothing -> pure unit
+    Right _, Just firstCleanupErr -> throwError firstCleanupErr
+    Left bodyErr, _ -> throwError bodyErr
 
 -- | Log without throwing, so a second cleanup failure is not dropped and the body
 -- | error can still be rethrown by the caller.
@@ -507,19 +520,29 @@ disableTrace =
   , { tla: "BGFwdEvaluateResponse -> content (late)", action: DeliverEvaluateResponse }
   ]
 
+-- | The content worker is idle when it holds no processing lock and its queue is
+-- | empty. That holds before the worker starts, while it runs (including the delay
+-- | between batches) and after it finishes, so cleanup never has to guess.
+contentWorkerIdle :: Ref.Ref TweetFilter.FilterState -> Aff Boolean
+contentWorkerIdle filterRef = do
+  st <- liftEffect $ Ref.read filterRef
+  lockStatus <- liftEffect $ EAVar.status st.processingLock
+  pure (EAVar.isFilled lockStatus && TweetFilter.queueSize st.queue == 0)
+
 scenarioDisable :: Aff Unit
 scenarioDisable = do
   element <- liftEffect StubDom.newElement
+  logger <- liftEffect $ Logger.newSimpleLogger false
+  filterRef <- liftEffect $ TweetFilter.new logger
   let
-    -- Completion: the content loop marks the tweet processed after evaluation, on the
-    -- success path and after a settled error alike. The collapsed-marker assertions
-    -- stay in the body, where a late reply is actually delivered.
+    -- Completion: no open sends and the content worker idle. The collapsed-marker
+    -- assertions stay in the body, where a late reply is actually delivered.
     completion = do
       liftEffect $ StubChrome.resolveAllPending teardownResponse
-      awaitBounded "content worker processed the tweet" do
+      awaitBounded "content worker idle" do
         open <- liftEffect StubChrome.pendingCount
-        processed <- liftEffect $ WebApi.getDataset element "tweetFilterProcessed"
-        pure (open == 0 && toMaybe processed == Just "true")
+        idle <- contentWorkerIdle filterRef
+        pure (open == 0 && idle)
   scenarioWith
     "NoOrphanedMessagesOnDisable: disable while an evaluation is in flight"
     ( liftEffect
@@ -531,8 +554,6 @@ scenarioDisable = do
     completion
     (liftEffect (StubDom.uninstall *> StubChrome.uninstall))
     do
-      logger <- liftEffect $ Logger.newSimpleLogger false
-      filterRef <- liftEffect $ TweetFilter.new logger
       observerRef <- liftEffect $ TweetObserver.new logger
       urlWatchActiveRef <- liftEffect $ Ref.new false
       intervalIdRef <- liftEffect $ Ref.new (Nothing :: Maybe Int)
@@ -992,7 +1013,7 @@ checkCleanupFailurePath = do
     void $ Runtime.sendMessage $ Types.encodeMessage
       (Types.SessionStatusRequest { requestId: "self-check", timestamp: 0.0 })
   heldBefore <- liftEffect StubChrome.pendingCount
-  outcome <- try $ scenarioWith
+  outcome <- runScenario
     "cleanup self-check (expected failure)"
     (pure unit)
     (throwError (error "forced completion failure"))
@@ -1002,15 +1023,13 @@ checkCleanupFailurePath = do
   chromeAfter <- liftEffect StubChrome.chromePresent
   liftEffect do
     assertEqual "forced scenario held exactly one send" 1 heldBefore
-    case outcome of
-      Left err -> do
-        assert
-          "caller receives the completion error"
-          (String.contains (Pattern "forced completion failure") (show err))
-        assert
-          "cleanup error is not replaced by a generic failure"
-          (not (String.contains (Pattern "Unknown") (show err)))
-      Right _ -> failWith "cleanup-only failure should reach the caller"
+    assert "body passed, so the cleanup failure is the result" (isRight outcome.bodyResult)
+    assert
+      "cleanup failure was recorded"
+      (case Array.head outcome.cleanupErrors of
+          Just err -> String.contains (Pattern "forced completion failure") (show err)
+          Nothing -> false
+      )
     assertEqual "held send settled by the cleanup path" 0 openAfter
     assert "globals restored despite the cleanup failure" (not chromeAfter)
 
@@ -1047,6 +1066,82 @@ checkCleanupPrecedence = do
     assertEqual "aborted scenario settled its held send" 0 openAfter
     assert "aborted scenario restored globals" (not chromeAfter)
 
+-- | Regression for cleanup ordering: a body that fails after the tweet is queued but
+-- | before filtering is disabled must still fail with its own error, not with a
+-- | cleanup timeout, and the worker must be idle before the globals are restored.
+checkDisableCleanupFailure :: Aff Unit
+checkDisableCleanupFailure = do
+  element <- liftEffect StubDom.newElement
+  logger <- liftEffect $ Logger.newSimpleLogger false
+  filterRef <- liftEffect $ TweetFilter.new logger
+  let
+    completion = do
+      liftEffect $ StubChrome.resolveAllPending teardownResponse
+      awaitBounded "content worker idle" do
+        open <- liftEffect StubChrome.pendingCount
+        idle <- contentWorkerIdle filterRef
+        pure (open == 0 && idle)
+    tweet :: TweetData
+    tweet =
+      { id: "t1"
+      , element
+      , textContent: "a tweet about model checking"
+      , author: Nothing
+      , media: Nothing
+      , quotedTweet: Nothing
+      , repostInfo: NotRepost
+      }
+  liftEffect do
+    StubChrome.install
+    StubChrome.setOffscreenContextsPresent true
+    StubDom.install
+  outcome <- runScenario
+    "disable cleanup self-check (expected failure)"
+    (pure unit)
+    completion
+    (liftEffect (StubDom.uninstall *> StubChrome.uninstall))
+    do
+      liftEffect $ TweetFilter.processTweet filterRef tweet
+      assertEventually "evaluation reached the transport" do
+        open <- liftEffect StubChrome.pendingCount
+        pure (open == 1)
+      throwError (error "body boom before disable")
+  st <- liftEffect $ Ref.read filterRef
+  lockStatus <- liftEffect $ EAVar.status st.processingLock
+  chromeAfter <- liftEffect StubChrome.chromePresent
+  liftEffect do
+    case outcome.bodyResult of
+      Left err ->
+        assert
+          "caller receives the body error"
+          (String.contains (Pattern "body boom before disable") (show err))
+      Right _ -> failWith "an aborted body should fail the scenario"
+    assertEqual "cleanup reported no barrier timeout" 0 (Array.length outcome.cleanupErrors)
+    assert "worker released its processing lock before teardown" (EAVar.isFilled lockStatus)
+    assert "globals restored after the aborted body" (not chromeAfter)
+
+  -- A failure before the worker starts needs no waiting at all: the idle signal is
+  -- already true, so cleanup must not invent a timeout either.
+  early <- runScenario
+    "disable cleanup self-check, before start (expected failure)"
+    ( liftEffect
+        ( StubChrome.install
+            *> StubChrome.setOffscreenContextsPresent true
+            *> StubDom.install
+        )
+    )
+    completion
+    (liftEffect (StubDom.uninstall *> StubChrome.uninstall))
+    (throwError (error "body boom before enqueue"))
+  liftEffect do
+    case early.bodyResult of
+      Left err ->
+        assert
+          "caller receives the early body error"
+          (String.contains (Pattern "body boom before enqueue") (show err))
+      Right _ -> failWith "an early body failure should fail the scenario"
+    assertEqual "cleanup is clean when the worker never started" 0 (Array.length early.cleanupErrors)
+
 main :: Aff Unit
 main = do
   liftEffect do
@@ -1056,6 +1151,7 @@ main = do
   checkStubLifecycle
   checkCleanupFailurePath
   checkCleanupPrecedence
+  checkDisableCleanupFailure
   scenarioBgFibers
   scenarioConfigFlood
   scenarioDisable

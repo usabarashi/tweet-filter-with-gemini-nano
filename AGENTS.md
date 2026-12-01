@@ -86,7 +86,7 @@ tweet after filtering was disabled); invert them when the bug is fixed. The rema
 assertions check behaviour that currently holds. `MemoryBudgetRespected` is **not**
 replayed: production has no runtime memory accounting, so there is nothing to assert.
 
-Expected output: 163 `PASS:` lines (98 unit/regression + 65 trace replay), exit code 0.
+Expected output: 170 `PASS:` lines (98 unit/regression + 72 trace replay), exit code 0.
 
 `test/Main.purs` runs the pure assertions first and then hands over to the `Aff`
 runtime for the trace replay suite; the final `All tests passed!` line is printed from
@@ -195,7 +195,7 @@ After any code change, run all four:
 ```sh
 npx spago build        # 0 errors
 node build.mjs         # 4 entry points bundled
-npx spago test         # exit code 0, 163 PASS lines
+npx spago test         # exit code 0, 170 PASS lines
 ```
 
 For manual testing, load `dist/` as an unpacked extension in `chrome://extensions/` (Developer mode).
