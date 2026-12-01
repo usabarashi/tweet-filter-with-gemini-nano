@@ -147,7 +147,9 @@ drainTransport = go 3
     quiet <- waitFor 100 do
       open <- liftEffect StubChrome.pendingCount
       pure (open == 0)
-    when (not quiet && attempt > 1) $ go (attempt - 1)
+    if quiet then pure unit
+    else if attempt > 1 then go (attempt - 1)
+    else throwError (error "transport drain exhausted: sends still pending")
 
 -- | Run a bounded wait in a finisher; an expired barrier is a cleanup failure.
 awaitBounded :: String -> Aff Boolean -> Aff Unit
@@ -509,14 +511,15 @@ scenarioDisable :: Aff Unit
 scenarioDisable = do
   element <- liftEffect StubDom.newElement
   let
-    -- Completion: the element carries the collapsed marker, i.e. the content handler
-    -- ran to its DOM step.
+    -- Completion: the content loop marks the tweet processed after evaluation, on the
+    -- success path and after a settled error alike. The collapsed-marker assertions
+    -- stay in the body, where a late reply is actually delivered.
     completion = do
       liftEffect $ StubChrome.resolveAllPending teardownResponse
-      awaitBounded "collapsed marker" do
+      awaitBounded "content worker processed the tweet" do
         open <- liftEffect StubChrome.pendingCount
-        collapsed <- liftEffect $ WebApi.getDataset element Constants.collapsedAttribute
-        pure (open == 0 && toMaybe collapsed == Just "true")
+        processed <- liftEffect $ WebApi.getDataset element "tweetFilterProcessed"
+        pure (open == 0 && toMaybe processed == Just "true")
   scenarioWith
     "NoOrphanedMessagesOnDisable: disable while an evaluation is in flight"
     ( liftEffect
@@ -688,9 +691,16 @@ describeResponse raw = case Types.decodeMessage raw of
   Right other -> "Other(" <> Types.messageType other <> ")"
   Left err -> "Undecodable(" <> err <> ")"
 
-isHiddenEvaluation :: Foreign -> Boolean
-isHiddenEvaluation raw = case Types.decodeMessage raw of
-  Right (Types.EvaluateResponse r) -> r.shouldShow == false
+matchesEvaluation :: String -> Foreign -> Boolean
+matchesEvaluation tag raw = case Types.decodeMessage raw of
+  Right (Types.EvaluateResponse r) ->
+    r.requestId == "r-eval-" <> tag && r.tweetId == tag && r.shouldShow == false
+  _ -> false
+
+matchesCancellation :: String -> Foreign -> Boolean
+matchesCancellation tag raw = case Types.decodeMessage raw of
+  Right (Types.ErrorMessage r) ->
+    r.requestId == "r-eval-" <> tag && String.contains (Pattern "canceled") r.error
   _ -> false
 
 scenarioOffscreenReinit :: Aff Unit
@@ -769,7 +779,7 @@ scenarioOffscreenReinit = do
                   Just answered -> do
                     liftEffect $ assert
                       "post-reinit evaluation is answered by the production handler"
-                      (isHiddenEvaluation answered)
+                      (matchesEvaluation tag answered)
                     pure ("t3 completed while t1 was held: " <> describeResponse answered)
                   Nothing -> do
                     liftEffect $ failWith "post-reinit evaluation reported no response"
@@ -780,16 +790,26 @@ scenarioOffscreenReinit = do
                 ( Types.ReinitRequest
                     { requestId: "r-reinit"
                     , timestamp: 0.0
-                    , config: { prompt: "filter", outputLanguage: En }
+                    , config: { prompt: "replacement criteria", outputLanguage: En }
                     }
                 )
               liftEffect $ assert
-                "reinit is answered with an InitResponse (production handler)"
+                "reinit succeeds with the replacement config"
                 ( case Types.decodeMessage response of
-                    Right (Types.InitResponse _) -> true
+                    Right (Types.InitResponse r) -> Types.isInitResponseSuccess r
                     _ -> false
                 )
-              pure "evalQueue cleared, evalQueueGen incremented"
+              status <- OffscreenMain.handleMessage deps $ Types.encodeMessage
+                (Types.SessionStatusRequest { requestId: "r-status", timestamp: 0.0 })
+              liftEffect $ assert
+                "session reports the replacement config"
+                ( case Types.decodeMessage status of
+                    Right (Types.SessionStatusResponse r) ->
+                      r.initialized
+                        && r.currentConfig == Just { prompt: "replacement criteria", outputLanguage: En }
+                    _ -> false
+                )
+              pure "evalQueue cleared, evalQueueGen incremented, session replaced"
 
             ReleaseInFlightEvaluation -> do
               liftEffect StubChrome.releaseHeldPrompts
@@ -802,14 +822,11 @@ scenarioOffscreenReinit = do
                     assert
                       ("in-flight evaluation still completes after reinit: "
                           <> describeResponse t1Response)
-                      (isHiddenEvaluation t1Response)
+                      (matchesEvaluation "t1" t1Response)
                     assert
                       ("pending evaluation is reported as cancelled: "
                           <> describeResponse t2Response)
-                      ( case Types.decodeMessage t2Response of
-                          Right (Types.ErrorMessage r) -> String.contains (Pattern "canceled") r.error
-                          _ -> false
-                      )
+                      (matchesCancellation "t2" t2Response)
                   pure
                     ( "t1 = " <> describeResponse t1Response
                         <> ", t2 = " <> describeResponse t2Response
@@ -818,6 +835,7 @@ scenarioOffscreenReinit = do
                   liftEffect $ failWith "both queued evaluations reported a response"
                   pure "missing response"
         )
+
 -- | Scenario 5: cache miss -> cache write -> cache hit
 -- |
 -- | Model trace (modeling/TweetFilter.tla):
