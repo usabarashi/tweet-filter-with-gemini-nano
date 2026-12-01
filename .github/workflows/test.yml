@@ -28,7 +28,7 @@ jobs:
           cache: 'npm'
 
       - name: Setup PureScript
-        uses: purescript-contrib/setup-purescript@27b4d58195c470f821f4b7071c5af4e2e483b2c5 # main
+        uses: purescript-contrib/setup-purescript@565303425f9d09be47bf1195f3eb0dc08db321c5 # main
         with:
           purescript: '0.15.15'
 
