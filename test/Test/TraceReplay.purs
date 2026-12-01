@@ -520,14 +520,27 @@ disableTrace =
   , { tla: "BGFwdEvaluateResponse -> content (late)", action: DeliverEvaluateResponse }
   ]
 
--- | The content worker is idle when it holds no processing lock and its queue is
--- | empty. That holds before the worker starts, while it runs (including the delay
--- | between batches) and after it finishes, so cleanup never has to guess.
+-- | The content worker is idle when its loop fiber is gone and its queue is empty.
+-- | `running` is owned by the loop fiber itself, so `TweetFilter.destroy` (which
+-- | resets the lock and queue) cannot make a live worker look idle.
 contentWorkerIdle :: Ref.Ref TweetFilter.FilterState -> Aff Boolean
 contentWorkerIdle filterRef = do
   st <- liftEffect $ Ref.read filterRef
-  lockStatus <- liftEffect $ EAVar.status st.processingLock
-  pure (EAVar.isFilled lockStatus && TweetFilter.queueSize st.queue == 0)
+  running <- liftEffect $ Ref.read st.running
+  pure (not running && TweetFilter.queueSize st.queue == 0)
+
+newTweet :: String -> Effect TweetData
+newTweet tweetId = do
+  element <- StubDom.newElement
+  pure
+    { id: tweetId
+    , element
+    , textContent: "a tweet about model checking"
+    , author: Nothing
+    , media: Nothing
+    , quotedTweet: Nothing
+    , repostInfo: NotRepost
+    }
 
 scenarioDisable :: Aff Unit
 scenarioDisable = do
@@ -1071,7 +1084,6 @@ checkCleanupPrecedence = do
 -- | cleanup timeout, and the worker must be idle before the globals are restored.
 checkDisableCleanupFailure :: Aff Unit
 checkDisableCleanupFailure = do
-  element <- liftEffect StubDom.newElement
   logger <- liftEffect $ Logger.newSimpleLogger false
   filterRef <- liftEffect $ TweetFilter.new logger
   let
@@ -1081,16 +1093,6 @@ checkDisableCleanupFailure = do
         open <- liftEffect StubChrome.pendingCount
         idle <- contentWorkerIdle filterRef
         pure (open == 0 && idle)
-    tweet :: TweetData
-    tweet =
-      { id: "t1"
-      , element
-      , textContent: "a tweet about model checking"
-      , author: Nothing
-      , media: Nothing
-      , quotedTweet: Nothing
-      , repostInfo: NotRepost
-      }
   liftEffect do
     StubChrome.install
     StubChrome.setOffscreenContextsPresent true
@@ -1101,6 +1103,7 @@ checkDisableCleanupFailure = do
     completion
     (liftEffect (StubDom.uninstall *> StubChrome.uninstall))
     do
+      tweet <- liftEffect $ newTweet "t1"
       liftEffect $ TweetFilter.processTweet filterRef tweet
       assertEventually "evaluation reached the transport" do
         open <- liftEffect StubChrome.pendingCount
@@ -1141,6 +1144,44 @@ checkDisableCleanupFailure = do
           (String.contains (Pattern "body boom before enqueue") (show err))
       Right _ -> failWith "an early body failure should fail the scenario"
     assertEqual "cleanup is clean when the worker never started" 0 (Array.length early.cleanupErrors)
+
+  -- A failure after filtering is disabled but before the reply is delivered: destroy
+  -- has already reset the lock and queue, so completion has to rely on the worker
+  -- flag. The teardown records that flag to prove cleanup waited for the worker.
+  runningAtTeardownRef <- liftEffect $ Ref.new (Nothing :: Maybe Boolean)
+  postDisable <- runScenario
+    "disable cleanup self-check, after disable (expected failure)"
+    ( liftEffect
+        ( StubChrome.install
+            *> StubChrome.setOffscreenContextsPresent true
+            *> StubDom.install
+        )
+    )
+    completion
+    ( liftEffect do
+        filterState <- Ref.read filterRef
+        running <- Ref.read filterState.running
+        Ref.write (Just running) runningAtTeardownRef
+        StubDom.uninstall
+        StubChrome.uninstall
+    )
+    do
+      tweet <- liftEffect $ newTweet "t1"
+      liftEffect $ TweetFilter.processTweet filterRef tweet
+      assertEventually "evaluation reached the transport" do
+        open <- liftEffect StubChrome.pendingCount
+        pure (open == 1)
+      liftEffect $ TweetFilter.destroy filterRef
+      throwError (error "body boom after disable")
+  runningAtTeardown <- liftEffect $ Ref.read runningAtTeardownRef
+  liftEffect do
+    case postDisable.bodyResult of
+      Left err ->
+        assert
+          "caller receives the post-disable body error"
+          (String.contains (Pattern "body boom after disable") (show err))
+      Right _ -> failWith "a post-disable body failure should fail the scenario"
+    assertEqual "cleanup waited for the worker before teardown" (Just false) runningAtTeardown
 
 main :: Aff Unit
 main = do

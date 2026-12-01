@@ -29,6 +29,7 @@ type FilterState =
   { queue :: TweetQueue
   , processingLock :: AVar Unit  -- full = idle, empty = processing
   , generation :: Int
+  , running :: Ref Boolean  -- true only while the queue loop fiber is alive
   , logger :: Ref Logger.LoggerState
   }
 
@@ -69,7 +70,8 @@ new :: Ref Logger.LoggerState -> Effect (Ref FilterState)
 new loggerRef = do
   Logger.log loggerRef "[TweetFilter] Initialized (delegating to service worker)"
   lock <- EAVar.new unit
-  Ref.new { queue: emptyQueue, processingLock: lock, generation: 0, logger: loggerRef }
+  running <- Ref.new false
+  Ref.new { queue: emptyQueue, processingLock: lock, generation: 0, running, logger: loggerRef }
 
 processTweet :: Ref FilterState -> TweetData -> Effect Unit
 processTweet ref tweet = do
@@ -94,7 +96,7 @@ processTweet ref tweet = do
 processQueue :: Ref FilterState -> Int -> Effect Unit
 processQueue ref generation = do
   state <- Ref.read ref
-  launchWithTryLock state.processingLock do
+  launchWithTryLock state do
     result <- try $ processLoop ref generation
     case result of
       Left err -> do
@@ -209,16 +211,22 @@ evaluateOutcomeFromDecode decodeResult = case decodeResult of
   Right other -> UnexpectedResponse (Types.messageType other)
   Left err -> DecodeError err
 
-launchWithTryLock :: AVar Unit -> Aff Unit -> Effect Unit
-launchWithTryLock lock action = do
-  mLock <- EAVar.tryTake lock
+-- | The running flag is maintained here because `destroy` resets the lock to idle
+-- | while the loop fiber may still be finishing its current evaluation.
+launchWithTryLock :: FilterState -> Aff Unit -> Effect Unit
+launchWithTryLock state action = do
+  mLock <- EAVar.tryTake state.processingLock
   case mLock of
     Nothing -> pure unit
-    Just _ ->
+    Just _ -> do
+      Ref.write true state.running
       launchAff_ $
         bracket
           (pure unit)
-          (\_ -> liftEffect $ void $ EAVar.tryPut unit lock)
+          (\_ -> liftEffect do
+            void $ EAVar.tryPut unit state.processingLock
+            Ref.write false state.running
+          )
           (\_ -> action)
 
 hasTweetContent :: TweetData -> Boolean
