@@ -59,7 +59,6 @@ ensureOffscreenReady state =
           -- Re-check: if document now exists, a concurrent call created it (benign race)
           contexts' <- getOffscreenContexts
           if Array.null contexts' then do
-            -- Document still doesn't exist: real error, surface it
             liftEffect $ Logger.logError state.logger
               ("[OffscreenManager] Failed to create offscreen document: " <> show err)
             throwError err

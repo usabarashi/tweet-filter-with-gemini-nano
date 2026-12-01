@@ -308,7 +308,6 @@ requireBooleanObject key obj = do
     decoded <- decodeBooleanValue value
     Right (Object.insert prop decoded acc)
 
--- | Optional nullable field with shape validation, composable in Either monad.
 -- | Returns Right Nothing for absent/null/undefined.
 -- | Validates shape with guard before decode; provides field context on mismatch.
 optionalNullable :: forall a. String -> (Foreign -> Boolean) -> (Foreign -> Either String a) -> Object Foreign -> Either String (Maybe a)
@@ -319,7 +318,7 @@ optionalNullable key guard decode obj = case Object.lookup key obj of
     | guard v -> map Just (decode v)
     | otherwise -> Left ("Field '" <> key <> "': unexpected type " <> typeOf v)
 
--- | Optional nullable String field. Fully total — no unsafeFromForeign.
+-- | Fully total: no unsafeFromForeign.
 optionalNullableString :: String -> Object Foreign -> Either String (Maybe String)
 optionalNullableString key obj = case Object.lookup key obj of
   Nothing -> Right Nothing

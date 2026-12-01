@@ -212,7 +212,6 @@ findQuotedTweetContainer element =
     , "div[role=\"link\"][href*=\"/status/\"]"
     ]
 
--- | Looks for social context indicators on ancestor nodes.
 extractRepostInfo :: Element -> Effect RepostInfo
 extractRepostInfo element = walkParents element
   where
@@ -222,7 +221,6 @@ extractRepostInfo element = walkParents element
     case toMaybe mParent of
       Nothing -> pure NotRepost
       Just parent -> do
-        -- Check for body (stop condition)
         isBody <- WebApi.matches parent "body"
         if isBody then pure NotRepost
         else do

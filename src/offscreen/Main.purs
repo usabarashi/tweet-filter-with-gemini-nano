@@ -35,7 +35,6 @@ main = do
 
   sessionRef <- SessionManager.new loggerRef
 
-  -- Create an empty AVar that blocks readers until deps are ready
   depsVar <- EAVar.empty
 
   -- Register message listener synchronously so it's ready immediately

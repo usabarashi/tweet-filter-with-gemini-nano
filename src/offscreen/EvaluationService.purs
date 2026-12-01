@@ -268,7 +268,6 @@ describeImages sessionRef session media = do
     liftEffect $ Logger.warn state.logger "[EvaluationService] Multimodal not supported, skipping image description"
     pure []
   else do
-    -- Fetch images and describe them sequentially.
     -- Build in reverse with cons to avoid O(n^2) snoc costs.
     reversed <- Array.foldM (\acc item -> do
       result <- try do

@@ -61,7 +61,6 @@ onFilterConfigChange callback =
                       config <- mergeWithDefaults newVal
                       callback config
 
--- | Degrades to defaults on any decode error, logging warnings.
 -- | Uses Effect.Console directly to avoid circular dependency with Logger.
 mergeWithDefaults :: Foreign -> Effect FilterConfig
 mergeWithDefaults val = do
@@ -76,7 +75,6 @@ mergeWithDefaults val = do
       outputLanguage <- readOr decodeOutputLanguage "outputLanguage" defaultFilterConfig.outputLanguage obj
       pure $ normalizeFilterConfig { enabled, prompt, showStatistics, outputLanguage }
 
--- | Generic helper: look up a key, apply a decoder, or return a default.
 -- | Total: catches any exception from the decoder, logs a warning, and falls back to the default.
 readOr :: forall a. (Foreign -> Either String a) -> String -> a -> Object.Object Foreign -> Effect a
 readOr decode key def obj = case Object.lookup key obj of

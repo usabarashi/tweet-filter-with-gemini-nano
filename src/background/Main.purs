@@ -28,7 +28,6 @@ main = do
   loggerRef <- Logger.newLogger
   Logger.log loggerRef "[ServiceWorker] Tweet Filter Service Worker initializing..."
 
-  -- Create an empty AVar that blocks readers until deps are ready
   depsVar <- EAVar.empty
   configChangeInProgressRef <- Ref.new false
   pendingConfigRef <- Ref.new (Nothing :: Maybe FilterConfig)

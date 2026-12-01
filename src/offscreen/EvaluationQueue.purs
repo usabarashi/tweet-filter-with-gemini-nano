@@ -9,8 +9,6 @@ import Effect.Class (liftEffect)
 import Effect.Ref (Ref)
 import Effect.Ref as Ref
 
--- | A serialized queue that processes one request at a time.
--- | Implemented using an AVar mutex plus generation token.
 type Queue =
   { stateRef :: Ref QueueState
   }
@@ -36,7 +34,6 @@ clear queue = do
   newLock <- AVar.new unit
   liftEffect $ Ref.modify_ (\s -> { lock: newLock, generation: s.generation + 1 }) queue.stateRef
 
--- | Ensures only one evaluation runs at a time.
 -- | If the queue was cleared while waiting, returns DroppedByClear.
 enqueue :: forall a. Queue -> Aff a -> Aff (EnqueueResult a)
 enqueue queue action = do

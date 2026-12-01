@@ -18,7 +18,6 @@ import Shared.Types.Storage (OutputLanguage)
 import Data.Int (toNumber)
 import Shared.Types.Tweet (MediaData, QuotedTweet)
 
--- | Send a message to the service worker with a timeout.
 -- | Throws on timeout, extension context invalidation, error response, or null response.
 -- | Uses ParAff Alt (<|>) to race message against timeout; the loser is cancelled.
 sendMessage :: Foreign -> Int -> Aff Foreign
