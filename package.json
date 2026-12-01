@@ -19,7 +19,7 @@
   "author": "",
   "license": "MIT",
   "devDependencies": {
-    "spago": "^1.0.4",
-    "vite": "^8.1.5"
+    "spago": "^1.0.5",
+    "vite": "^8.4.0"
   }
 }
