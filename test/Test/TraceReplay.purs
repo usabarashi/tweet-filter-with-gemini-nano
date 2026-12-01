@@ -149,9 +149,11 @@ drainTransport = go 3
       pure (open == 0)
     when (not quiet && attempt > 1) $ go (attempt - 1)
 
--- | Run a bounded wait in a finisher without letting it fail the scenario.
-awaitBounded :: Aff Boolean -> Aff Unit
-awaitBounded check = void $ waitFor 200 check
+-- | Run a bounded wait in a finisher; an expired barrier is a cleanup failure.
+awaitBounded :: String -> Aff Boolean -> Aff Unit
+awaitBounded label check = do
+  reached <- waitFor 200 check
+  unless reached $ throwError (error ("completion barrier expired: " <> label))
 
 -- | Join a worker fiber, killing it when it does not finish within 500ms.
 joinOrKill :: String -> Fiber Unit -> Aff Unit
@@ -187,7 +189,14 @@ scenarioWith title setup completion teardown body =
       liftEffect $ StubChrome.resolveAllPending teardownResponse
       completion
     drainResult <- try drainTransport
-    let cleanupErrors = Array.catMaybes [ errorOf completionResult, errorOf drainResult ]
+    -- Final idle check after the transport is settled: a handler that was waiting
+    -- for its reply can now finish, so this is the condition teardown must observe.
+    finalIdleResult <- try do
+      liftEffect $ StubChrome.resolveAllPending teardownResponse
+      completion
+    let
+      cleanupErrors = Array.catMaybes
+        [ errorOf completionResult, errorOf drainResult, errorOf finalIdleResult ]
     for_ cleanupErrors (logCleanupFailure title)
     case bodyResult, Array.head cleanupErrors of
       Right _, Nothing -> pure unit
@@ -259,7 +268,7 @@ scenarioBgFibers = do
   let
     completion = do
       liftEffect $ StubChrome.resolveAllPending teardownResponse
-      awaitBounded do
+      awaitBounded "sendResponse callbacks" do
         callbacks <- liftEffect $ Ref.read callbacksRef
         pure (not (Array.null callbacks) && Array.all (_ == 1) callbacks)
   scenarioWith
@@ -372,7 +381,7 @@ scenarioConfigFlood = do
     -- Idle signal owned by the production worker: drain flag, pending slot, transport.
     completion = do
       liftEffect $ StubChrome.resolveAllPending teardownResponse
-      awaitBounded do
+      awaitBounded "config-change worker idle" do
         inProgress <- liftEffect $ Ref.read inProgressRef
         queued <- liftEffect $ Ref.read pendingConfigRef
         open <- liftEffect StubChrome.pendingCount
@@ -439,7 +448,7 @@ scenarioConfigFlood = do
               queued <- liftEffect $ Ref.read pendingConfigRef
               liftEffect $ assert "pending config was consumed by the follow-up" (isNothing queued)
               sentMessages <- liftEffect StubChrome.sentMessages
-              let prompts = Array.mapMaybe reinitPromptOf sentMessages
+              let prompts = map reinitPromptOf sentMessages
               liftEffect do
                 assert
                   ("three rapid changes produced one follow-up, not two (sends = "
@@ -447,9 +456,9 @@ scenarioConfigFlood = do
                   )
                   (Array.length sentMessages == 2)
                 assertEqual
-                  "follow-up reinit uses the latest config (prompt=c)"
-                  (Just "c")
-                  (Array.last prompts)
+                  "both reinits carry the expected prompt, in send order"
+                  [ Just "a", Just "c" ]
+                  prompts
               pure ("reinit prompts = " <> show prompts)
         )
 
@@ -504,7 +513,7 @@ scenarioDisable = do
     -- ran to its DOM step.
     completion = do
       liftEffect $ StubChrome.resolveAllPending teardownResponse
-      awaitBounded do
+      awaitBounded "collapsed marker" do
         open <- liftEffect StubChrome.pendingCount
         collapsed <- liftEffect $ WebApi.getDataset element Constants.collapsedAttribute
         pure (open == 0 && toMaybe collapsed == Just "true")
@@ -615,9 +624,9 @@ scenarioDisable = do
               pure "KNOWN-BUG WITNESS: stale response collapsed the tweet after filtering was disabled"
         )
   
-      -- KNOWN-BUG WITNESS: invert when the content script ignores responses whose
-      -- generation is stale (i.e. when the model's NoOrphanedMessagesOnDisable
-      -- invariant is restored in production).
+      -- KNOWN-BUG WITNESS. The disabled-state invariant (request still pending) is
+      -- asserted above; these DOM assertions are a separate symptom and change when
+      -- stale responses are ignored.
       collapsed <- liftEffect $ WebApi.getDataset element Constants.collapsedAttribute
       liftEffect $ assertEqual
         "KNOWN-BUG WITNESS: tweet is collapsed even though filtering is disabled"
@@ -635,55 +644,74 @@ scenarioDisable = do
 -- | generation, but the in-flight evaluation keeps running with the old cloned
 -- | session, and the replacement lock only affects newly enqueued work.
 -- |
--- | Production: `Offscreen.Main.handleReinitRequest` -> `Queue.clear` swaps the
--- | lock and increments the generation; `Queue.enqueue` compares the generation
--- | it snapshot and reports `DroppedByClear` for waiters that lost the race.
+-- | Production entry points: `Offscreen.Main.handleMessage` ->
+-- | `handleEvaluateRequest` (queue) and `handleReinitRequest` (`Queue.clear`). A
+-- | controllable `LanguageModel` stub holds the first prompt, so the replay asserts
+-- | the protocol responses (EvaluateResponse vs the cancel ErrorMessage) instead of
+-- | queue internals.
 -- |
--- | `OffscreenEnqueueEvaluation(t3)` is replayed while t1 is still in flight
--- | instead of after `OffscreenCompleteEvaluation(t1)`. That interleaving is
--- | allowed by the model (`OffscreenEnqueueEvaluation` only needs
--- | `Len(evalQueue) < MaxQueueLen`) and it makes the new lock observable without
--- | any timing assumption: t3 completes although t1 still holds the old lock.
+-- | `OffscreenEnqueueEvaluation(t3)` is replayed while t1 is still in flight. That
+-- | interleaving is not reachable in the configured model (TweetIds = {t1, t2} and
+-- | OffscreenProcessEvaluation requires evalInProgress = "None"), so it is a
+-- | production-only extension that makes the replacement lock observable.
 data ReinitAction
-  = EnqueueEvaluation String
+  = InitSession
+  | EnqueueEvaluation String
   | ReinitRequest
   | ReleaseInFlightEvaluation
 
 reinitTrace :: Array (Step ReinitAction)
 reinitTrace =
-  [ { tla: "OffscreenEnqueueEvaluation(t1) [evaluation in progress]", action: EnqueueEvaluation "t1" }
+  [ { tla: "OffscreenHandleInitRequest", action: InitSession }
+  , { tla: "OffscreenEnqueueEvaluation(t1) [evaluation in progress]", action: EnqueueEvaluation "t1" }
   , { tla: "OffscreenEnqueueEvaluation(t2) [queued while t1 holds the lock]", action: EnqueueEvaluation "t2" }
   , { tla: "OffscreenHandleReinit (evalQueue' = <<>>, evalQueueGen' + 1)", action: ReinitRequest }
   , { tla: "OffscreenEnqueueEvaluation(t3) [new lock, t1 still in flight]", action: EnqueueEvaluation "t3" }
   , { tla: "OffscreenCompleteEvaluation(t1) [old clone keeps running]", action: ReleaseInFlightEvaluation }
   ]
 
-describeResult :: Queue.EnqueueResult String -> String
-describeResult (Queue.Enqueued value) = "Enqueued(" <> value <> ")"
-describeResult Queue.DroppedByClear = "DroppedByClear"
+evaluateRequestMessage :: String -> Types.Message
+evaluateRequestMessage tweetId =
+  Types.EvaluateRequest
+    { requestId: "r-eval-" <> tweetId
+    , timestamp: 0.0
+    , tweetId
+    , textContent: "content of " <> tweetId
+    , media: Nothing
+    , quotedTweet: Nothing
+    }
 
-isEnqueued :: String -> Queue.EnqueueResult String -> Boolean
-isEnqueued expected (Queue.Enqueued value) = value == expected
-isEnqueued _ Queue.DroppedByClear = false
+describeResponse :: Foreign -> String
+describeResponse raw = case Types.decodeMessage raw of
+  Right (Types.EvaluateResponse r) -> "EvaluateResponse(show=" <> show r.shouldShow <> ")"
+  Right (Types.ErrorMessage r) -> "ErrorMessage(" <> r.error <> ")"
+  Right other -> "Other(" <> Types.messageType other <> ")"
+  Left err -> "Undecodable(" <> err <> ")"
+
+isHiddenEvaluation :: Foreign -> Boolean
+isHiddenEvaluation raw = case Types.decodeMessage raw of
+  Right (Types.EvaluateResponse r) -> r.shouldShow == false
+  _ -> false
 
 scenarioOffscreenReinit :: Aff Unit
 scenarioOffscreenReinit = do
-  -- The gate is a test-only latch on the in-flight evaluation and workersRef keeps
-  -- every worker fiber, so an aborted scenario can release and join them.
-  gate <- AVar.empty
-  completedChannel :: AVar (Tuple String (Queue.EnqueueResult String)) <- AVar.empty
+  responses :: AVar (Tuple String Foreign) <- AVar.empty
   workersRef <- liftEffect $ Ref.new ([] :: Array (Fiber Unit))
   let
     completion = do
-      void $ AVar.tryPut unit gate
+      liftEffect StubChrome.releaseHeldPrompts
       workers <- liftEffect $ Ref.read workersRef
       for_ workers \fiber -> do
-        -- keep the result channel from blocking a worker that is putting
-        void $ AVar.tryTake completedChannel
-        joinOrKill "queue worker" fiber
+        void $ AVar.tryTake responses
+        joinOrKill "offscreen worker" fiber
   scenarioWith
     "OffscreenHandleReinit: clear drops pending evaluations only"
-    (liftEffect StubChrome.install)
+    ( liftEffect
+        ( StubChrome.install
+            *> StubChrome.setLanguageModelAvailability "available"
+            *> StubChrome.setHoldPrompts true
+        )
+    )
     completion
     (liftEffect StubChrome.uninstall)
     do
@@ -692,106 +720,104 @@ scenarioOffscreenReinit = do
       sessionRef <- liftEffect $ SessionManager.new logger
       let deps = { sessionRef, queue, logger }
 
-      started <- AVar.empty
-      t2BodyRan <- AVar.empty
-
       let
-        startEvaluation tag action = do
+        startEvaluation tag = do
           fiber <- forkAff do
-            result <- Queue.enqueue queue action
-            AVar.put (Tuple tag result) completedChannel
+            response <- OffscreenMain.handleMessage deps
+              (Types.encodeMessage (evaluateRequestMessage tag))
+            AVar.put (Tuple tag response) responses
           liftEffect $ Ref.modify_ (_ <> [ fiber ]) workersRef
-        awaitResults count = go count []
-          where
-          go remaining acc
-            | remaining <= 0 = pure acc
-            | otherwise = do
-                entry <- AVar.take completedChannel
-                go (remaining - 1) (Array.snoc acc entry)
-        findResult tag results = Array.findMap
-          (\(Tuple completedTag result) -> if completedTag == tag then Just result else Nothing)
-          results
+        awaitResponse = AVar.take responses
+        findResponse tag entries = Array.findMap
+          (\(Tuple responseTag response) -> if responseTag == tag then Just response else Nothing)
+          entries
 
       replay
-        "enqueue t1 (running), enqueue t2, reinit, enqueue t3 on the new lock, release t1"
+        "init session, hold t1, queue t2, reinit, run t3, release t1"
         reinitTrace
         ( case _ of
+            InitSession -> do
+              response <- OffscreenMain.handleMessage deps $ Types.encodeMessage
+                ( Types.InitRequest
+                    { requestId: "r-init"
+                    , timestamp: 0.0
+                    , config: { prompt: "filter", outputLanguage: En }
+                    }
+                )
+              liftEffect $ assert
+                "session initialized through the production handler"
+                ( case Types.decodeMessage response of
+                    Right (Types.InitResponse r) -> Types.isInitResponseSuccess r
+                    _ -> false
+                )
+              pure "LanguageModel stub reports available; prompts are held"
+
             EnqueueEvaluation tag -> do
+              when (tag == "t3") do
+                liftEffect $ StubChrome.setHoldPrompts false
+              startEvaluation tag
               if tag == "t1" then do
-                startEvaluation "t1" do
-                  AVar.put unit started
-                  _ <- AVar.read gate
-                  pure tag
-                AVar.take started
-                pure "t1 holds the evaluation lock (evaluation in progress)"
-              else if tag == "t2" then do
-                -- No timing assertion for t2: the evidence is that t3 completes while t1
-                -- is held and that t2 comes back DroppedByClear without running its body.
-                startEvaluation "t2" do
-                  AVar.put unit t2BodyRan
-                  pure tag
-                pure "t2 submitted while t1 holds the lock"
+                assertEventually "t1 prompt is held in flight" do
+                  held <- liftEffect StubChrome.heldPromptCount
+                  pure (held == 1)
+                pure "t1 evaluation in progress"
+              else if tag == "t2" then
+                pure "t2 submitted while the queue is busy"
               else do
-                -- t3 is enqueued after the clear but before t1 releases the old lock,
-                -- so completing now proves it is running on the replacement lock.
-                startEvaluation tag (pure tag)
-                results <- awaitResults 1
-                case findResult tag results of
-                  Just result -> do
+                response <- awaitResponse
+                case findResponse tag [ response ] of
+                  Just answered -> do
                     liftEffect $ assert
-                      ("evaluation enqueued after reinit ran on the new lock: " <> describeResult result)
-                      (isEnqueued tag result)
-                    pure
-                      ( "t3 completed while t1 still holds the old lock: "
-                          <> describeResult result
-                      )
+                      "post-reinit evaluation is answered by the production handler"
+                      (isHiddenEvaluation answered)
+                    pure ("t3 completed while t1 was held: " <> describeResponse answered)
                   Nothing -> do
-                    liftEffect $ failWith "post-reinit evaluation reported a result"
-                    pure "missing result"
+                    liftEffect $ failWith "post-reinit evaluation reported no response"
+                    pure "missing response"
 
             ReinitRequest -> do
-              response <- OffscreenMain.handleReinitRequest deps
-                { requestId: "r-reinit"
-                , timestamp: 0.0
-                , config: { prompt: "new filter", outputLanguage: En }
-                }
-              let decoded = Types.decodeMessage response
+              response <- OffscreenMain.handleMessage deps $ Types.encodeMessage
+                ( Types.ReinitRequest
+                    { requestId: "r-reinit"
+                    , timestamp: 0.0
+                    , config: { prompt: "filter", outputLanguage: En }
+                    }
+                )
               liftEffect $ assert
                 "reinit is answered with an InitResponse (production handler)"
-                ( case decoded of
+                ( case Types.decodeMessage response of
                     Right (Types.InitResponse _) -> true
                     _ -> false
                 )
               pure "evalQueue cleared, evalQueueGen incremented"
 
             ReleaseInFlightEvaluation -> do
-              AVar.put unit gate
-              results <- awaitResults 2
-              t2BodyState <- liftEffect $ EAVar.status t2BodyRan
-              case findResult "t1" results, findResult "t2" results of
-                Just t1Result, Just t2Result -> do
+              liftEffect StubChrome.releaseHeldPrompts
+              first <- awaitResponse
+              second <- awaitResponse
+              let entries = [ first, second ]
+              case findResponse "t1" entries, findResponse "t2" entries of
+                Just t1Response, Just t2Response -> do
                   liftEffect do
                     assert
-                      ("in-flight evaluation still completes after reinit: " <> describeResult t1Result)
-                      (isEnqueued "t1" t1Result)
+                      ("in-flight evaluation still completes after reinit: "
+                          <> describeResponse t1Response)
+                      (isHiddenEvaluation t1Response)
                     assert
-                      ("pending evaluation dropped by clear: " <> describeResult t2Result)
-                      (case t2Result of
-                          Queue.DroppedByClear -> true
+                      ("pending evaluation is reported as cancelled: "
+                          <> describeResponse t2Response)
+                      ( case Types.decodeMessage t2Response of
+                          Right (Types.ErrorMessage r) -> String.contains (Pattern "canceled") r.error
                           _ -> false
                       )
-                    assert
-                      "dropped evaluation never ran its body"
-                      (case t2BodyState of
-                          EAVar.Empty -> true
-                          _ -> false
-                      )
-                  pure ("t1 = " <> describeResult t1Result <> ", t2 = " <> describeResult t2Result)
+                  pure
+                    ( "t1 = " <> describeResponse t1Response
+                        <> ", t2 = " <> describeResponse t2Response
+                    )
                 _, _ -> do
-                  liftEffect $ failWith "both queued evaluations reported a result"
-                  pure "missing result"
+                  liftEffect $ failWith "both queued evaluations reported a response"
+                  pure "missing response"
         )
-
 -- | Scenario 5: cache miss -> cache write -> cache hit
 -- |
 -- | Model trace (modeling/TweetFilter.tla):
@@ -817,7 +843,7 @@ scenarioCache = do
   let
     completion = do
       liftEffect $ StubChrome.resolveAllPending teardownResponse
-      awaitBounded do
+      awaitBounded "transport quiet" do
         open <- liftEffect StubChrome.pendingCount
         pure (open == 0)
   scenarioWith
@@ -945,8 +971,8 @@ checkCleanupFailurePath :: Aff Unit
 checkCleanupFailurePath = do
   liftEffect StubChrome.install
   _ <- forkAff do
-    void $ Runtime.sendMessage $ unsafeToForeign
-      (Object.singleton "type" (unsafeToForeign "TEST"))
+    void $ Runtime.sendMessage $ Types.encodeMessage
+      (Types.SessionStatusRequest { requestId: "self-check", timestamp: 0.0 })
   heldBefore <- liftEffect StubChrome.pendingCount
   outcome <- try $ scenarioWith
     "cleanup self-check (expected failure)"
@@ -978,8 +1004,8 @@ checkCleanupPrecedence :: Aff Unit
 checkCleanupPrecedence = do
   liftEffect StubChrome.install
   sendFiber <- forkAff do
-    void $ Runtime.sendMessage $ unsafeToForeign
-      (Object.singleton "type" (unsafeToForeign "TEST"))
+    void $ Runtime.sendMessage $ Types.encodeMessage
+      (Types.SessionStatusRequest { requestId: "self-check", timestamp: 0.0 })
   heldBefore <- liftEffect StubChrome.pendingCount
   outcome <- try $ scenarioWith
     "cleanup precedence self-check (expected failure)"

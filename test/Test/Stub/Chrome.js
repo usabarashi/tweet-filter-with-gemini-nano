@@ -21,6 +21,10 @@ let sentLog = [];
 let pendingSends = [];
 let nextSendId = 0;
 
+let languageModelAvailability = "unavailable";
+let holdPrompts = false;
+let heldPromptResolvers = [];
+
 
 const clone = (value) => {
   if (value === undefined) return undefined;
@@ -46,6 +50,18 @@ const lookupKeys = (store, keys) => {
   return result;
 };
 
+const makeSession = () => ({
+  prompt: (_text, _options) =>
+    new Promise((resolve) => {
+      if (holdPrompts) heldPromptResolvers.push(resolve);
+      else resolve('{"show": false}');
+    }),
+  clone: () => Promise.resolve(makeSession()),
+  destroy: () => Promise.resolve(),
+  inputUsage: 0,
+  inputQuota: 1024,
+});
+
 const reset = () => {
   syncStore = {};
   sessionStore = {};
@@ -53,6 +69,11 @@ const reset = () => {
   sentLog = [];
   pendingSends = [];
   nextSendId = 0;
+  languageModelAvailability = "unavailable";
+  holdPrompts = false;
+  const held = heldPromptResolvers;
+  heldPromptResolvers = [];
+  for (const resolve of held) resolve('{"show": false}');
 };
 
 // Globals replaced by the stub are captured so uninstall() can restore whatever
@@ -142,12 +163,13 @@ const install = () => {
     },
   };
 
-  // Offscreen session initialization probes the Gemini Nano API. No model is
-  // available in Node, so report "unavailable" and let production code take its
-  // documented fallback path.
+  // Offscreen session initialization probes the Gemini Nano API. The default keeps
+  // the documented "unavailable" fallback; scenarios that need real evaluation opt
+  // in with setLanguageModelAvailability and can hold prompts with setHoldPrompts.
   globalThis.LanguageModel = {
-    availability: () => Promise.resolve("unavailable"),
-    create: () => Promise.reject(new Error("LanguageModel is not available in tests")),
+    availability: () => Promise.resolve(languageModelAvailability),
+    create: () => Promise.resolve(makeSession()),
+    params: () => Promise.resolve({}),
   };
 };
 
@@ -189,6 +211,22 @@ const chromePresent = () => typeof globalThis.chrome !== "undefined";
 
 const languageModelPresent = () => typeof globalThis.LanguageModel !== "undefined";
 
+const setLanguageModelAvailability = (availability) => () => {
+  languageModelAvailability = availability;
+};
+
+const setHoldPrompts = (hold) => () => {
+  holdPrompts = hold;
+};
+
+const releaseHeldPrompts = () => {
+  const held = heldPromptResolvers;
+  heldPromptResolvers = [];
+  for (const resolve of held) resolve('{"show": false}');
+};
+
+const heldPromptCount = () => heldPromptResolvers.length;
+
 export {
   install,
   uninstall,
@@ -200,4 +238,8 @@ export {
   setOffscreenContextsPresent,
   chromePresent,
   languageModelPresent,
+  setLanguageModelAvailability,
+  setHoldPrompts,
+  releaseHeldPrompts,
+  heldPromptCount,
 };

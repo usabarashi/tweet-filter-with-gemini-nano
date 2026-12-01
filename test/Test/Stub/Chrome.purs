@@ -14,6 +14,10 @@ module Test.Stub.Chrome
   , setOffscreenContextsPresent
   , chromePresent
   , languageModelPresent
+  , setLanguageModelAvailability
+  , setHoldPrompts
+  , releaseHeldPrompts
+  , heldPromptCount
   ) where
 
 import Prelude
@@ -46,3 +50,13 @@ foreign import setOffscreenContextsPresent :: Boolean -> Effect Unit
 foreign import chromePresent :: Effect Boolean
 
 foreign import languageModelPresent :: Effect Boolean
+
+-- | "available" makes session creation succeed; the default is "unavailable".
+foreign import setLanguageModelAvailability :: String -> Effect Unit
+
+-- | Keep prompt() promises pending so an evaluation can be held in flight.
+foreign import setHoldPrompts :: Boolean -> Effect Unit
+
+foreign import releaseHeldPrompts :: Effect Unit
+
+foreign import heldPromptCount :: Effect Int

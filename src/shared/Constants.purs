@@ -3,7 +3,7 @@ module Shared.Constants where
 storageKeyFilterConfig :: String
 storageKeyFilterConfig = "filterConfig"
 
--- | Tried in order.
+-- | Joined into one selector list; order does not set priority.
 tweetSelectors :: Array String
 tweetSelectors =
   [ "article[data-testid=\"tweet\"]"

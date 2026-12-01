@@ -6,7 +6,7 @@ Chrome Extension (Manifest V3) that filters tweets on Twitter/X using Gemini Nan
 
 ## Prerequisites
 
-- Node.js >= 22.5 (required by spago 1.x)
+- Node.js >= 22.12 (required by spago 1.x and Vite 8)
 - PureScript compiler (`purs`) 0.15.15
 - npm (spago and vite are npm devDependencies)
 
@@ -86,7 +86,7 @@ tweet after filtering was disabled); invert them when the bug is fixed. The rema
 assertions check behaviour that currently holds. `MemoryBudgetRespected` is **not**
 replayed: production has no runtime memory accounting, so there is nothing to assert.
 
-Expected output: 161 `PASS:` lines (98 unit/regression + 63 trace replay), exit code 0.
+Expected output: 162 `PASS:` lines (98 unit/regression + 64 trace replay), exit code 0.
 
 `test/Main.purs` runs the pure assertions first and then hands over to the `Aff`
 runtime for the trace replay suite; the final `All tests passed!` line is printed from
@@ -94,10 +94,22 @@ inside that `Aff`, so an asynchronous failure exits non-zero without it.
 
 ### Troubleshooting: SQLite error
 
-If `npm test` fails with `ERR_SQLITE_ERROR: unable to open database file`, this is a spago registry cache issue, not a code problem. Fix:
+If `npm test` fails with `ERR_SQLITE_ERROR: unable to open database file`, the Spago database cache is unreadable, not the code. The npm scripts redirect `HOME` to `.spago-home`, so the active database is:
+
+```text
+.spago-home/Library/Caches/spago-nodejs/spago.v2.sqlite
+```
+
+Inspect it (`.spago/registry` is not used by Spago 1.x):
 
 ```sh
-rm -rf .spago/registry
+ls -l .spago-home/Library/Caches/spago-nodejs/
+```
+
+Fix the permissions or remove the cached database so Spago recreates it:
+
+```sh
+rm -f .spago-home/Library/Caches/spago-nodejs/spago.v2.sqlite
 npm test
 ```
 
@@ -183,7 +195,7 @@ After any code change, run all four:
 ```sh
 npx spago build        # 0 errors
 node build.mjs         # 4 entry points bundled
-npx spago test         # exit code 0, 161 PASS lines
+npx spago test         # exit code 0, 162 PASS lines
 ```
 
 For manual testing, load `dist/` as an unpacked extension in `chrome://extensions/` (Developer mode).
