@@ -20,6 +20,6 @@
   "license": "MIT",
   "devDependencies": {
     "spago": "^1.0.5",
-    "vite": "^8.4.0"
+    "vite": "^8.4.6"
   }
 }
